@@ -294,12 +294,63 @@
         location.hash = '#/f/' + r.id + '/preguntas';
       } catch (e) { aviso(e.message, true); }
     };
+    const archivo = h('input', { type: 'file', accept: '.xlsx,.xls,.xlsm,.csv', class: 'oculto',
+      onchange: function (e) { const f = e.target.files[0]; e.target.value = ''; if (f) { cerrar(); importarLayout(f); } } });
     cerrar = abrirModal([h('h2', {}, 'Nuevo formulario'), h('p', { class: 'ayuda', style: { marginBottom: '14px' } }, 'Elige cómo empezar. Todo se puede cambiar después.'),
       h('div', { class: 'plantillas' }, FG.PLANTILLAS.map(function (p) {
         return h('button', { class: 'plantilla', type: 'button', onclick: function () { elegir(p); } },
           h('div', { class: 'plantilla-color', style: { background: p.id === 'blanco' ? '#FBFCFE' : p.color + '22', borderBottomColor: p.color } }),
           h('b', {}, p.n), h('small', {}, p.d));
-      }))], [h('button', { class: 'btn btn-sec', onclick: function () { cerrar(); } }, 'Cancelar')], true);
+      }).concat([h('button', { class: 'plantilla plantilla-layout', type: 'button', onclick: function () { archivo.click(); } },
+        h('div', { class: 'plantilla-color' }, 'XLSX'),
+        h('b', {}, 'Cargar layout (Excel)'), h('small', {}, 'Crea el formulario desde un archivo con una fila por pregunta'))])),
+      archivo,
+      h('p', { class: 'ayuda', style: { marginTop: '14px' } }, '¿No tienes el layout? ',
+        h('button', { class: 'lnk', onclick: function () { descargarLayout(FG.PLANTILLAS[1].crear(), 'Layout formularios (ejemplo)'); } }, 'Descarga el layout con un ejemplo'),
+        ' y reemplaza las filas con tus preguntas.')],
+      [h('button', { class: 'btn btn-sec', onclick: function () { cerrar(); } }, 'Cancelar')], true);
+  }
+
+  /* ---------- layout en Excel ---------- */
+  const URL_XLSX = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+  function nombreArchivo(t) { return String(t || 'formulario').replace(/[\\/:*?"<>|]/g, '').slice(0, 80); }
+  async function descargarLayout(def, nombre) {
+    try {
+      await cargarScript(URL_XLSX);
+      window.XLSX.writeFile(FG.escribirLayout(window.XLSX, def), nombreArchivo(nombre) + '.xlsx');
+    } catch (e) { aviso(e.message, true); }
+  }
+  async function importarLayout(file) {
+    let r;
+    try {
+      if (file.size > 5 * 1048576) throw new Error('El archivo pesa más de 5 MB; un layout normal pesa unos KB.');
+      await cargarScript(URL_XLSX);
+      r = FG.leerLayout(window.XLSX, await file.arrayBuffer());
+    } catch (e) { aviso('No se pudo leer el layout: ' + e.message, true); return; }
+    const d = r.def;
+    let nPreg = 0; const porTipo = {};
+    d.secciones.forEach(function (s) { s.preguntas.forEach(function (q) { if (q.tipo !== 'texto_info') nPreg++; porTipo[q.tipo] = (porTipo[q.tipo] || 0) + 1; }); });
+    let cerrar;
+    const crear = h('button', { class: 'btn', disabled: r.errores.length > 0, onclick: async function () {
+      crear.disabled = true; crear.textContent = 'Creando…';
+      try {
+        const nuevo = await llamar('formulario.crear', { titulo: d.titulo, def: d });
+        cerrar(); aviso('Formulario creado como borrador. Revísalo y publícalo.');
+        location.hash = '#/f/' + nuevo.id + '/preguntas';
+      } catch (e) { crear.disabled = false; crear.textContent = 'Crear formulario'; aviso(e.message, true); }
+    } }, 'Crear formulario');
+    cerrar = abrirModal([
+      h('div', { class: 'rotulo' }, 'Cargar layout · ' + file.name),
+      h('h2', {}, d.titulo),
+      h('div', { class: 'kpis', style: { marginTop: '12px' } },
+        h('div', { class: 'kpi' }, h('b', {}, String(d.secciones.length)), h('span', {}, d.secciones.length === 1 ? 'Sección' : 'Secciones')),
+        h('div', { class: 'kpi' }, h('b', {}, String(nPreg)), h('span', {}, 'Preguntas')),
+        h('div', { class: 'kpi' }, h('b', {}, String(r.errores.length)), h('span', {}, 'Errores'))),
+      h('p', { class: 'ayuda' }, Object.keys(porTipo).map(function (t) { return porTipo[t] + ' × ' + FG.TIPOS[t].n; }).join(' · ')),
+      r.errores.length ? h('div', { class: 'msg-error' }, h('b', {}, 'Corrige el archivo y vuelve a cargarlo:'), h('ul', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, r.errores.map(function (e) { return h('li', {}, e); }))) : null,
+      r.avisos.length ? h('div', { class: 'msg-aviso' }, h('b', {}, 'Revisa:'), h('ul', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, r.avisos.map(function (e) { return h('li', {}, e); }))) : null,
+      !r.errores.length ? h('p', { class: 'ayuda' }, 'Se creará como borrador. Podrás revisarlo, agregar imágenes y saltos, y publicarlo cuando esté listo.') : null
+    ], [h('button', { class: 'btn btn-sec', onclick: function () { cerrar(); } }, 'Cancelar'), crear], true);
   }
 
   /* =====================================================================
@@ -482,7 +533,8 @@
     const desc = h('textarea', { class: 'inp-linea', 'data-auto': '', rows: 1, value: d.descripcion, placeholder: 'Descripción (opcional): instrucciones, tiempo estimado, aviso de privacidad…', 'aria-label': 'Descripción',
       oninput: function (e) { d.descripcion = e.target.value; autoAlto(e.target); cambio(); } });
     L.appendChild(h('div', { class: 'ec ec-form' }, h('div', { class: 'ec-c' }, titulo, desc,
-      h('p', { class: 'ayuda', style: { marginTop: '10px' } }, 'La imagen de encabezado, el logo, los colores y la letra se cambian en la pestaña ', h('button', { class: 'lnk', onclick: function () { location.hash = '#/f/' + ed.id + '/diseno'; } }, 'Diseño'), '.'))));
+      h('p', { class: 'ayuda', style: { marginTop: '10px' } }, 'La imagen de encabezado, el logo, los colores y la letra se cambian en la pestaña ', h('button', { class: 'lnk', onclick: function () { location.hash = '#/f/' + ed.id + '/diseno'; } }, 'Diseño'), '. ',
+        h('button', { class: 'lnk', onclick: function () { descargarLayout(ed.def, 'Layout ' + (d.titulo || 'formulario')); } }, 'Descargar como layout (Excel)')))));
 
     const varias = d.secciones.length > 1;
     d.secciones.forEach(function (s, si) {
@@ -1128,7 +1180,7 @@
 
   async function exportarExcel(def, R, filas) {
     try {
-      await cargarScript('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js');
+      await cargarScript(URL_XLSX);
       const XLSX = window.XLSX;
       const etiquetas = etiquetasColumnas(def, R.columnas);
       const datos = [etiquetas].concat(filas.slice().reverse().map(function (f) {

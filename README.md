@@ -21,6 +21,7 @@ Plataforma interna para crear formularios y encuestas, como Google Forms, con pe
 | `assets/js/admin.js` | Lógica del panel |
 | `assets/js/api.js` | Conexión con Apps Script y **modo demostración** |
 | `assets/js/plantillas.js` | Plantillas de inicio: encuesta de servicio, encuesta de salida y autoevaluación |
+| `assets/js/layout.js` | Lee y genera el layout en Excel para cargar formularios |
 | `assets/css/` | Estilos del panel (Design System Corporativo GES) y del formulario (personalizable) |
 | `apps-script/Codigo.gs` | **Servidor completo**: se pega tal cual en el proyecto de Apps Script |
 | `apps-script/appsscript.json` | Manifiesto opcional (zona horaria y permisos de la aplicación web) |
@@ -114,6 +115,8 @@ Si `API_URL` está vacía, todo funciona en el navegador sin servidor: cualquier
 **Tipos de pregunta (18):** respuesta corta, párrafo, número, correo, teléfono, fecha, hora, opción única (con «Otro»), casillas (con mínimo y máximo), lista desplegable, sí/no, escala lineal (0–10 o 1–10 con etiquetas), calificación con estrellas, corazones, pulgares o caritas, cuadrícula de opción única, cuadrícula de casillas, subir archivo (tipos y tamaño configurables), foto con cámara o galería, y bloque de texto, imagen o video de YouTube.
 
 **Constructor:** secciones, saltos según respuesta («ir a la sección…» o «enviar»), orden aleatorio, preguntas obligatorias, duplicar, mover, pegar opciones desde Excel, código de columna editable, vista previa y plantillas.
+
+**Carga por layout:** *Nuevo formulario › Cargar layout (Excel)* crea un formulario completo desde un archivo `.xlsx` o `.csv`. El layout tiene una hoja *Formulario* (título, descripción, mensaje final, tema y ajustes) y una hoja *Preguntas* con una fila por pregunta: `Tipo`, `Código`, `Pregunta`, `Ayuda`, `Obligatoria`, `Opciones`, `Filas`, `Columnas`, `Mínimo`, `Máximo`, `Etiqueta inicial`, `Etiqueta final`, `Incluir Otro`, `Orden aleatorio` y `Detalle`. Una fila con Tipo `Sección` empieza una sección nueva. Las opciones van una por renglón dentro de la celda o separadas con `|`. Antes de crear el formulario el panel muestra el resumen y los errores con su número de fila; el formulario se crea como borrador. El layout en blanco con un ejemplo se descarga desde el mismo modal, y cualquier formulario se puede descargar como layout desde la pestaña *Preguntas* para copiarlo o editarlo en Excel. Las imágenes, los saltos y el logo no viajan en el layout: se agregan en el editor.
 
 **Personalización:** 8 temas listos, colores libres con aviso de contraste, 16 tipografías de Google Fonts para títulos y texto, imagen de encabezado con 3 alturas, logo a la izquierda o centrado, fondo sólido, en degradado o con imagen oscurecible, esquinas rectas, suaves o redondas, 3 anchos, opciones como lista o como botones, textos de botones propios, imagen de agradecimiento, e imágenes por sección y por pregunta. La vista previa muestra la versión para computadora y para celular.
 

@@ -136,6 +136,8 @@ textarea.inp { resize: vertical; min-height: 70px; }
 .plantilla { border: 1px solid var(--linea); background: #FFF; text-align: left; padding: 0; cursor: pointer; display: flex; flex-direction: column; }
 .plantilla:hover, .plantilla:focus-visible { border-color: var(--azul); outline: none; box-shadow: inset 0 0 0 1px var(--azul); }
 .plantilla-color { height: 46px; border-bottom: 4px solid; }
+.plantilla-layout { border-style: dashed; border-color: var(--azul); }
+.plantilla-layout .plantilla-color { background: var(--azul-tenue); border-bottom-color: var(--azul); color: var(--azul); font-weight: 800; font-size: 12px; letter-spacing: .12em; display: flex; align-items: center; justify-content: center; }
 .plantilla b { display: block; color: var(--marino); padding: 10px 12px 2px; font-size: 13px; }
 .plantilla small { display: block; padding: 0 12px 12px; font-size: 11px; color: var(--cuerpo); }
 
