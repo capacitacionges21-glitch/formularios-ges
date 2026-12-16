@@ -1,6 +1,8 @@
 /**
  * FORMULARIOS GES — Servidor (Google Apps Script)
- * Versión 1.0.0 · Etapa 1 (tipo Google Forms) + personalización
+ * Versión 1.1.0 · Etapa 1 (tipo Google Forms) + personalización + puntuación (ponderaciones)
+ * Si ya lo tenías instalado: pega este archivo encima y usa Implementar › Administrar implementaciones ›
+ * editar › Versión: Nueva versión. La URL no cambia y no hay que volver a ejecutar «instalar».
  *
  * CÓMO SE INSTALA (resumen; la guía completa está en README.md del repositorio):
  *   1. Pega este archivo completo en Código.gs y guarda.
@@ -15,7 +17,7 @@
 
 const APP = {
   nombre: 'Formularios GES',
-  version: '1.0.0',
+  version: '1.1.0',
   sesionSeg: 21600,          // 6 horas (máximo que permite CacheService)
   maxIntentos: 5,            // intentos fallidos de acceso antes de bloquear
   bloqueoSeg: 900,           // 15 minutos de bloqueo
@@ -343,6 +345,7 @@ function obtenerFormulario_(d) {
   return {
     resumen: resumenIndice_(r.fila),
     def: doc.borrador,
+    servidor: APP.version,
     publicado: doc.publicado ? { version: doc.publicado.version } : null,
     hojaUrl: r.fila.respId ? 'https://docs.google.com/spreadsheets/d/' + r.fila.respId + '/edit' : null,
     carpetaUrl: r.fila.archId ? 'https://drive.google.com/drive/folders/' + r.fila.archId : null
@@ -448,7 +451,7 @@ function formularioPublico_(d) {
   const pub = doc.publicado;
   if (!pub || String(r.fila.estado) === 'borrador' || String(r.fila.estado) === 'archivado') throw new ErrorApp('Este formulario no está disponible.', 'NO_DISPONIBLE');
   const disp = disponibilidad_(r.fila, pub);
-  const salida = { def: pub, abierto: disp.abierto, motivo: disp.motivo };
+  const salida = { def: sinClave_(pub), abierto: disp.abierto, motivo: disp.motivo };
   const texto = JSON.stringify(salida);
   if (texto.length < 95000) cache.put('pub_' + id, texto, 300);
   return salida;
@@ -780,7 +783,8 @@ function limpiarDefinicion_(def) {
           opciones: opcion(q.opciones).slice(0, 500).map(function (o, oi) { return { id: idSeguro_(o.id, 'o' + (oi + 1)), texto: texto_(o.texto, 500), irA: idSeguro_(o.irA, '') }; }),
           filas: opcion(q.filas).slice(0, 100).map(function (o, oi) { return { id: idSeguro_(o.id, 'f' + (oi + 1)), texto: texto_(o.texto, 300) }; }),
           columnas: opcion(q.columnas).slice(0, 30).map(function (o, oi) { return { id: idSeguro_(o.id, 'c' + (oi + 1)), texto: texto_(o.texto, 200) }; }),
-          config: limpiarConfig_(c)
+          config: limpiarConfig_(c),
+          puntaje: limpiarPuntaje_(q.puntaje, q.tipo)
         };
       })
     };
@@ -788,8 +792,43 @@ function limpiarDefinicion_(def) {
   if (!secciones.length) throw new ErrorApp('El formulario necesita al menos una sección.');
   return {
     id: def.id, titulo: texto_(def.titulo, 150) || 'Formulario sin título', descripcion: texto_(def.descripcion, 5000),
-    tema: tema, ajustes: ajustes, secciones: secciones
+    tema: tema, ajustes: ajustes, secciones: secciones, puntuacion: limpiarPuntuacion_(def.puntuacion)
   };
+}
+
+/* ---------- Puntuación: la clave se guarda, pero nunca se entrega al formulario público ---------- */
+const PUNTUABLES = ['opcion_unica', 'lista', 'casillas', 'si_no', 'escala_lineal', 'calificacion', 'cuadricula_unica'];
+
+function limpiarPuntaje_(p, tipo) {
+  if (!p || typeof p !== 'object' || PUNTUABLES.indexOf(tipo) < 0) return undefined;
+  const valores = {};
+  if (p.valores && typeof p.valores === 'object') {
+    Object.keys(p.valores).slice(0, 600).forEach(function (k) {
+      const v = p.valores[k];
+      if (/^[A-Za-z0-9_-]{1,40}$/.test(k) && v !== '' && v != null && isFinite(Number(v))) valores[k] = Math.round(Number(v) * 10000) / 10000;
+    });
+  }
+  const peso = p.peso === '' || p.peso == null || !isFinite(Number(p.peso)) ? 1 : Math.max(0, Math.min(1000, Number(p.peso)));
+  return { incluir: !!p.incluir, valores: valores, peso: peso, dimension: texto_(p.dimension, 60), invertir: !!p.invertir };
+}
+
+function limpiarPuntuacion_(p) {
+  p = p && typeof p === 'object' ? p : {};
+  const rangos = (Array.isArray(p.rangos) ? p.rangos : []).slice(0, 10)
+    .filter(function (r) { return r && r.desde !== '' && r.desde != null && isFinite(Number(r.desde)); })
+    .map(function (r) {
+      return { desde: Number(r.desde), etiqueta: texto_(r.etiqueta, 40),
+        color: ['ok', 'warn', 'bad', 'azul', 'gris'].indexOf(r.color) >= 0 ? r.color : 'gris' };
+    });
+  return { activo: !!p.activo, metodo: ['promedio', 'suma', 'porcentaje'].indexOf(p.metodo) >= 0 ? p.metodo : 'promedio', rangos: rangos };
+}
+
+/** Copia del formulario sin valores, pesos ni rangos: es lo único que recibe quien responde. */
+function sinClave_(def) {
+  const d = JSON.parse(JSON.stringify(def));
+  delete d.puntuacion;
+  (d.secciones || []).forEach(function (s) { (s.preguntas || []).forEach(function (q) { delete q.puntaje; }); });
+  return d;
 }
 
 function limpiarConfig_(c) {

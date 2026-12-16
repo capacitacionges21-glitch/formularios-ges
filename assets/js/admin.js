@@ -366,6 +366,9 @@
         h('div', { class: 'kpi' }, h('b', {}, String(nPreg)), h('span', {}, 'Preguntas')),
         h('div', { class: 'kpi' }, h('b', {}, String(r.errores.length)), h('span', {}, 'Errores'))),
       h('p', { class: 'ayuda' }, Object.keys(porTipo).map(function (t) { return porTipo[t] + ' × ' + FG.TIPOS[t].n; }).join(' · ')),
+      d.puntuacion && d.puntuacion.activo ? h('p', { class: 'ayuda' }, h('b', {}, 'Puntuación: '),
+        (function () { let n = 0; d.secciones.forEach(function (s) { s.preguntas.forEach(function (q) { if (FG.puntua(q)) n++; }); }); return n + (n === 1 ? ' pregunta cuenta' : ' preguntas cuentan'); })(),
+        ' · ' + FG.METODOS[d.puntuacion.metodo].n + (d.puntuacion.rangos.length ? ' · ' + d.puntuacion.rangos.length + ' niveles' : '') + (FG.dimensiones(d).length ? ' · dimensiones: ' + FG.dimensiones(d).join(', ') : '')) : null,
       r.errores.length ? h('div', { class: 'msg-error' }, h('b', {}, 'Corrige el archivo y vuelve a cargarlo:'), h('ul', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, r.errores.map(function (e) { return h('li', {}, e); }))) : null,
       r.avisos.length ? h('div', { class: 'msg-aviso' }, h('b', {}, 'Revisa:'), h('ul', { style: { margin: '6px 0 0', paddingLeft: '18px' } }, r.avisos.map(function (e) { return h('li', {}, e); }))) : null,
       !r.errores.length ? h('p', { class: 'ayuda' }, 'Se creará como borrador. Podrás revisarlo, agregar imágenes y saltos, y publicarlo cuando esté listo.') : null
@@ -393,7 +396,7 @@
       marco('formularios', h('div', { class: 'cargando' }, 'Abriendo formulario…'));
       try {
         const r = await llamar('formulario.obtener', { id: id });
-        ed = { id: id, def: normalizar(r.def), resumen: r.resumen, publicado: r.publicado, hojaUrl: r.hojaUrl, carpetaUrl: r.carpetaUrl, sel: null, sucio: false, timer: null, guardandoP: null, resp: null };
+        ed = { id: id, def: normalizar(r.def), resumen: r.resumen, publicado: r.publicado, hojaUrl: r.hojaUrl, carpetaUrl: r.carpetaUrl, servidor: r.servidor || null, sel: null, sucio: false, timer: null, guardandoP: null, resp: null };
       } catch (e) {
         marco('formularios', h('div', { class: 'cont' }, h('div', { class: 'msg-error' }, e.message), h('a', { href: '#/' }, '← Volver a formularios')));
         return;
@@ -702,7 +705,116 @@
       h('div', { class: 'ec-c' }, h('div', { class: 'ec-resumen' },
         h('div', { class: 'ec-tipo-ico', title: t.n }, t.i),
         h('div', { class: 'ec-resumen-t' }, h('b', {}, (q.titulo || (q.tipo === 'texto_info' ? 'Bloque de texto' : 'Pregunta sin título')), q.obligatoria ? h('span', { style: { color: '#C62828' } }, ' *') : null),
-          h('small', {}, t.n + (q.tipo !== 'texto_info' ? ' · ' + q.codigo : '') + (FG.esImagen(q.imagen) ? ' · con imagen' : '')), muestra))));
+          h('small', {}, t.n + (q.tipo !== 'texto_info' ? ' · ' + q.codigo : '') + (FG.esImagen(q.imagen) ? ' · con imagen' : ''),
+            puntuacionActiva() && FG.puntua(q) ? h('span', { class: 'pt-marca', title: 'Cuenta para el puntaje' }, 'Puntaje' + (Number(q.puntaje.peso) !== 1 ? ' ×' + q.puntaje.peso : '') + (q.puntaje.dimension ? ' · ' + q.puntaje.dimension : '')) : null),
+          muestra))));
+  }
+
+  /* ---------- Puntuación: utilidades del editor ---------- */
+  function puntuacionActiva() { return !!(ed && ed.def.puntuacion && ed.def.puntuacion.activo); }
+  function compararVersion(a, b) {
+    const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
+    for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
+    return 0;
+  }
+  /** El servidor instalado es anterior a 1.1.0: descarta los valores al guardar. */
+  function servidorSinPuntuacion() { return !FG.DEMO && compararVersion(ed && ed.servidor, '1.1.0') < 0; }
+  function avisoServidorPuntuacion() {
+    return h('div', { class: 'msg-aviso' }, h('b', {}, 'Falta actualizar el servidor. '),
+      'El Apps Script instalado es ' + (ed.servidor ? 'la versión ' + ed.servidor : 'anterior a la 1.1.0') + ' y descarta los valores, pesos y rangos al guardar. ',
+      'Pega el Codigo.gs nuevo en Apps Script y publica una nueva versión de la misma implementación (README › «Actualizar el servidor sin cambiar la URL»).');
+  }
+  const RE_NO_APLICA = /^\s*(no aplica|n\/?a|no s[eé]|ns\/?nc|prefiero no (responder|contestar))\s*$/i;
+
+  function bloquePuntaje(q) {
+    const p = q.puntaje = q.puntaje || { incluir: false, valores: {}, peso: 1, dimension: '', invertir: false };
+    p.valores = p.valores || {};
+    const partes = [h('div', { class: 'pt-cab' }, h('span', { class: 'etq' }, 'Puntaje'),
+      h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!p.incluir, onchange: function (e) { p.incluir = e.target.checked; cambio(); pintarCuerpo(); } }), 'Cuenta para el puntaje'))];
+    if (p.incluir) {
+      const lista = FG.listaValuada(q);
+      if (lista) {
+        const numerar = function (alReves) {
+          const validas = lista.filter(function (o) { return !RE_NO_APLICA.test(o.texto || ''); });
+          lista.forEach(function (o) { delete p.valores[o.id]; });
+          validas.forEach(function (o, i) { p.valores[o.id] = alReves ? validas.length - i : i + 1; });
+          cambio(); pintarCuerpo();
+        };
+        partes.push(h('div', { class: 'pt-vals' }, lista.map(function (o, i) {
+          const v = p.valores[o.id];
+          return h('label', { class: 'pt-val' },
+            h('span', { title: o.texto }, o.texto || (q.tipo === 'cuadricula_unica' ? 'Columna ' : 'Opción ') + (i + 1)),
+            h('input', { class: 'inp', type: 'number', step: 'any', value: v === undefined || v === null ? '' : v, placeholder: '—', title: 'Vacío = no cuenta', 'aria-label': 'Valor de ' + (o.texto || 'opción ' + (i + 1)),
+              oninput: function (e) { const x = e.target.value; if (x === '' || !isFinite(Number(x))) delete p.valores[o.id]; else p.valores[o.id] = Number(x); cambio(); } }));
+        })));
+        partes.push(h('div', { class: 'fila pt-acc' },
+          h('button', { class: 'lnk', onclick: function () { numerar(false); } }, 'Numerar 1, 2, 3…'),
+          h('button', { class: 'lnk', onclick: function () { numerar(true); } }, 'Numerar al revés'),
+          h('span', { class: 'ayuda' }, q.tipo === 'casillas' ? 'Se suman los valores de las opciones marcadas. ' : q.tipo === 'cuadricula_unica' ? 'Un valor por columna; la pregunta vale el promedio de sus filas contestadas. ' : '',
+            'Deja vacía la opción que no debe contar (por ejemplo «No aplica»): no suma ni baja el promedio.')));
+      } else {
+        const rg = FG.rangoPuntaje(q, p);
+        partes.push(h('p', { class: 'ayuda' }, 'Vale el número elegido, de ' + rg[0] + ' a ' + rg[1] + '.'));
+      }
+      const idDim = FG.uid('c'), idLista = FG.uid('dl');
+      partes.push(h('div', { class: 'config' },
+        campoTxt('Peso', p.peso, function (v) { p.peso = v === '' || !isFinite(Number(v)) ? 1 : Math.max(0, Number(v)); }, '1', 'number'),
+        h('div', { class: 'campo', style: { flex: '1 1 200px' } }, h('label', { for: idDim }, 'Dimensión (opcional)'),
+          h('input', { class: 'inp', id: idDim, list: idLista, value: p.dimension || '', maxlength: 60, placeholder: 'Ej. Trato, Puntualidad', oninput: function (e) { p.dimension = e.target.value; cambio(); } }),
+          h('datalist', { id: idLista }, FG.dimensiones(ed.def).map(function (d) { return h('option', { value: d }); }))),
+        h('label', { class: 'sw', title: 'Para preguntas redactadas en negativo: el valor más alto se vuelve el más bajo.' },
+          h('input', { type: 'checkbox', checked: !!p.invertir, onchange: function (e) { p.invertir = e.target.checked; cambio(); } }), 'Invertir')));
+    }
+    return h('div', { class: 'pt-bloque' }, partes);
+  }
+
+  function cajaPuntuacion() {
+    const d = ed.def;
+    const P = d.puntuacion = d.puntuacion || { activo: false, metodo: 'promedio', rangos: [] };
+    P.rangos = P.rangos || [];
+    const partes = [h('h2', {}, 'Puntuación'),
+      h('p', { class: 'ayuda', style: { marginBottom: '12px' } }, 'Asigna valores a las respuestas para obtener un puntaje por persona, por dimensión y un índice general con semáforo. Los valores y rangos solo los ve el panel: no se envían a quien responde. Se aplican en Respuestas en cuanto se guardan, también a las respuestas ya recibidas, sin necesidad de publicar.')];
+    if (servidorSinPuntuacion()) partes.push(avisoServidorPuntuacion());
+    partes.push(h('div', { style: { marginBottom: '14px' } }, h('label', { class: 'sw' },
+      h('input', { type: 'checkbox', checked: !!P.activo, onchange: function (e) { P.activo = e.target.checked; cambio(); pintarCuerpo(); } }), 'Calcular puntaje')));
+    if (!P.activo) return h('div', { class: 'caja' }, partes);
+
+    const n = d.secciones.reduce(function (a, s) { return a + s.preguntas.filter(function (q) { return FG.puntua(q); }).length; }, 0);
+    const puntuables = d.secciones.reduce(function (a, s) { return a + s.preguntas.filter(function (q) { return FG.PUNTUABLES.indexOf(q.tipo) >= 0; }).length; }, 0);
+    const idM = FG.uid('c');
+    partes.push(h('div', { class: 'campo' }, h('label', { for: idM }, 'Cómo se combina'),
+      h('select', { class: 'inp', id: idM, value: P.metodo || 'promedio', onchange: function (e) { P.metodo = e.target.value; cambio(); pintarCuerpo(); } },
+        Object.keys(FG.METODOS).map(function (k) { return h('option', { value: k }, FG.METODOS[k].n); })),
+      h('span', { class: 'ayuda' }, FG.METODOS[P.metodo || 'promedio'].d)));
+
+    const filas = h('div', { class: 'rangos' }, P.rangos.map(function (r, i) {
+      return h('div', { class: 'rango' },
+        h('span', { class: 'nivel-punto nivel-' + (r.color || 'gris') }),
+        h('label', { class: 'rango-desde' }, 'Desde', h('input', { class: 'inp', type: 'number', step: 'any', value: r.desde === undefined ? '' : r.desde, 'aria-label': 'Desde (nivel ' + (i + 1) + ')',
+          oninput: function (e) { r.desde = e.target.value === '' ? '' : Number(e.target.value); cambio(); } })),
+        h('input', { class: 'inp', value: r.etiqueta || '', maxlength: 40, placeholder: 'Nombre del nivel', 'aria-label': 'Nombre del nivel ' + (i + 1), oninput: function (e) { r.etiqueta = e.target.value; cambio(); } }),
+        h('select', { class: 'inp', value: r.color || 'gris', 'aria-label': 'Color del nivel ' + (i + 1), onchange: function (e) { r.color = e.target.value; cambio(); pintarCuerpo(); } },
+          Object.keys(FG.COLORES_NIVEL).map(function (k) { return h('option', { value: k }, FG.COLORES_NIVEL[k]); })),
+        ico('cerrar', 'Quitar nivel', function () { P.rangos.splice(i, 1); cambio(); pintarCuerpo(); }));
+    }));
+    const plantilla = function (rangos) {
+      const aplicar = function () { P.rangos = rangos; cambio(); pintarCuerpo(); };
+      if (!P.rangos.length) { aplicar(); return; }
+      confirmar('¿Reemplazar los niveles?', 'Se sustituyen los ' + P.rangos.length + ' niveles actuales.', 'Reemplazar').then(function (ok) { if (ok) aplicar(); });
+    };
+    partes.push(h('div', { class: 'campo' }, h('span', { class: 'etq' }, 'Niveles de interpretación'),
+      h('span', { class: 'ayuda' }, 'Cada nivel aplica desde su valor hacia arriba, hasta el siguiente. El nivel más bajo también cubre lo que quede por debajo.'),
+      P.rangos.length ? filas : null,
+      h('div', { class: 'fila pt-acc' },
+        h('button', { class: 'lnk', onclick: function () { P.rangos.push({ desde: '', etiqueta: '', color: 'gris' }); cambio(); pintarCuerpo(); } }, '+ Agregar nivel'),
+        h('button', { class: 'lnk', onclick: function () { plantilla([{ desde: 4.2, etiqueta: 'Verde', color: 'ok' }, { desde: 3.5, etiqueta: 'Amarillo', color: 'warn' }, { desde: 0, etiqueta: 'Rojo', color: 'bad' }]); } }, 'Semáforo escala 1–5'),
+        h('button', { class: 'lnk', onclick: function () { plantilla([{ desde: 85, etiqueta: 'Verde', color: 'ok' }, { desde: 70, etiqueta: 'Amarillo', color: 'warn' }, { desde: 0, etiqueta: 'Rojo', color: 'bad' }]); } }, 'Semáforo en %'))));
+    partes.push(h('p', { class: n ? 'ayuda' : 'msg-aviso', style: { marginBottom: 0 } },
+      n ? n + (n === 1 ? ' pregunta cuenta' : ' preguntas cuentan') + ' para el puntaje. ' : 'Todavía ninguna pregunta cuenta para el puntaje. ',
+      puntuables ? 'En la pestaña ' : 'Agrega preguntas de opción, lista, sí/no, escala, calificación o cuadrícula de opción única. ',
+      puntuables ? h('button', { class: 'lnk', onclick: function () { location.hash = '#/f/' + ed.id + '/preguntas'; } }, 'Preguntas') : null,
+      puntuables ? ' abre cada una y activa «Cuenta para el puntaje» para darle valores, peso y dimensión.' : null));
+    return h('div', { class: 'caja' }, partes);
   }
 
   function editorPregunta(s, si, q, qi) {
@@ -718,6 +830,7 @@
       const conOpc = ['opcion_unica', 'casillas', 'lista'];
       if (conOpc.indexOf(tipo) >= 0 && conOpc.indexOf(q.tipo) >= 0) n.opciones = q.opciones;
       if (tipo.indexOf('cuadricula') === 0 && q.tipo.indexOf('cuadricula') === 0) { n.filas = q.filas; n.columnas = q.columnas; }
+      if (q.puntaje && FG.PUNTUABLES.indexOf(tipo) >= 0) n.puntaje = q.puntaje;
       s.preguntas[qi] = n; cambio(); pintarCuerpo();
     };
     const cuerpo = [];
@@ -794,6 +907,7 @@
       extras.push(h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: c.todasFilas !== false, onchange: function (e) { c.todasFilas = e.target.checked; cambio(); } }), 'Si es obligatoria, exigir todas las filas'));
     }
     if (extras.length) cuerpo.push(h('div', { class: 'fila', style: { marginTop: '14px', gap: '20px' } }, extras));
+    if (puntuacionActiva() && FG.PUNTUABLES.indexOf(q.tipo) >= 0) cuerpo.push(bloquePuntaje(q));
 
     // Pie
     const codigo = h('input', { class: 'inp', value: q.codigo, 'aria-label': 'Código de columna', maxlength: 30, title: 'Nombre de la columna en la hoja de respuestas',
@@ -1004,7 +1118,8 @@
             h('input', { class: 'inp', id: 'lr', type: 'number', min: 0, value: a.limiteRespuestas || '', placeholder: 'Sin límite', oninput: function (e) { a.limiteRespuestas = Math.max(0, Math.floor(Number(e.target.value) || 0)); cambio(); } }))),
         h('div', { class: 'campo' }, h('label', { for: 'mc' }, 'Mensaje cuando está cerrado'),
           h('input', { class: 'inp', id: 'mc', value: a.mensajeCerrado, placeholder: 'Este formulario ya no acepta respuestas.', maxlength: 500, oninput: function (e) { a.mensajeCerrado = e.target.value; cambio(); } }))),
-      h('p', { class: 'ayuda' }, 'Los ajustes, igual que las preguntas y el diseño, se aplican al enlace cuando pulsas «Publicar cambios».'));
+      cajaPuntuacion(),
+      h('p', { class: 'ayuda' }, 'Los ajustes, igual que las preguntas y el diseño, se aplican al enlace cuando pulsas «Publicar cambios». La puntuación es la excepción: no necesita publicarse.'));
   }
 
   /* ---------- pestaña Compartir ---------- */
@@ -1103,6 +1218,12 @@
     const ultima = total ? filas[0]['Marca temporal'] : null;
     const vista = ed.vistaResp || 'resumen';
     const cuerpo = h('div', {});
+    // Puntuación: la clave sale del borrador (ed.def); los textos guardados, de la versión publicada (def).
+    const pt = FG.tienePuntuacion(ed.def) ? { mapa: new Map(), porId: {} } : null;
+    if (pt) {
+      filas.forEach(function (f) { pt.mapa.set(f, FG.puntuar(ed.def, f, def)); });
+      ed.def.secciones.forEach(function (s) { s.preguntas.forEach(function (q) { pt.porId[q.id] = q; }); });
+    }
 
     cont.replaceChildren(
       h('div', { class: 'encab', style: { marginBottom: '14px' } },
@@ -1110,7 +1231,7 @@
         h('div', { class: 'fila' },
           h('button', { class: 'btn btn-sec', onclick: function () { recargar(true); } }, 'Actualizar'),
           R.hojaUrl ? h('a', { class: 'btn btn-sec', href: R.hojaUrl, target: '_blank', rel: 'noopener' }, 'Abrir hoja de Google') : null,
-          h('button', { class: 'btn', disabled: !total, onclick: function () { exportarExcel(def, R, filas); } }, 'Descargar Excel'))),
+          h('button', { class: 'btn', disabled: !total, onclick: function () { exportarExcel(def, R, filas, pt); } }, 'Descargar Excel'))),
       h('div', { class: 'kpis' },
         h('div', { class: 'kpi' }, h('b', {}, total.toLocaleString('es-MX')), h('span', {}, 'Respuestas')),
         h('div', { class: 'kpi' }, h('b', { style: { fontSize: '18px', paddingTop: '6px' } }, ultima ? fecha(ultima, true) : '—'), h('span', {}, 'Última respuesta')),
@@ -1125,8 +1246,55 @@
       cuerpo.appendChild(h('div', { class: 'caja vacio' }, h('h2', {}, 'Aún no hay respuestas'), h('p', {}, ed.resumen.version ? 'Comparte el enlace o el QR desde la pestaña Compartir.' : 'Publica el formulario y comparte el enlace.')));
       return;
     }
-    if (vista === 'tabla') { cuerpo.appendChild(tablaRespuestas(def, R, filas)); return; }
-    def.secciones.forEach(function (s) { s.preguntas.forEach(function (q) { if (q.tipo !== 'texto_info') cuerpo.appendChild(resumenResultado(q, filas)); }); });
+    if (vista === 'tabla') { cuerpo.appendChild(tablaRespuestas(def, R, filas, pt)); return; }
+    if (pt) cuerpo.appendChild(resumenPuntaje(filas, pt));
+    def.secciones.forEach(function (s) { s.preguntas.forEach(function (q) { if (q.tipo !== 'texto_info') cuerpo.appendChild(resumenResultado(q, filas, pt)); }); });
+  }
+
+  function promedio(lista) {
+    const v = lista.filter(function (x) { return x != null && isFinite(x); });
+    return { v: v.length ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : null, n: v.length };
+  }
+  function chipNivel(nivel) {
+    return nivel ? h('span', { class: 'chip niv-' + (nivel.color || 'gris') }, nivel.etiqueta || 'Desde ' + nivel.desde) : null;
+  }
+  function rangosOrdenados(P) {
+    return (P.rangos || []).filter(function (r) { return r.desde !== '' && r.desde != null && isFinite(Number(r.desde)); })
+      .sort(function (a, b) { return Number(b.desde) - Number(a.desde); });
+  }
+
+  function resumenPuntaje(filas, pt) {
+    const P = ed.def.puntuacion;
+    const metodo = FG.METODOS[P.metodo] ? P.metodo : 'promedio';
+    const tot = promedio(filas.map(function (f) { return pt.mapa.get(f).total; }));
+    const nivel = FG.nivelDe(P, tot.v);
+    const caja = h('div', { class: 'rq pt-res' + (nivel ? ' pt-' + (nivel.color || 'gris') : '') },
+      h('h3', {}, 'Puntuación'),
+      h('div', { class: 'n' }, FG.METODOS[metodo].n + ' · ' + tot.n + ' de ' + filas.length + (filas.length === 1 ? ' respuesta' : ' respuestas') + ' con puntaje'),
+      h('div', { class: 'pt-indice' },
+        h('b', {}, FG.formatoPuntaje(tot.v, metodo)),
+        h('div', {}, h('span', { class: 'etq' }, 'Índice general'), chipNivel(nivel),
+          h('small', {}, metodo === 'suma' ? 'Promedio de los puntajes de cada persona.' : 'Promedio de los puntajes de cada persona; «No aplica» y preguntas sin contestar no cuentan.'))));
+    const rangos = rangosOrdenados(P);
+    if (rangos.length && tot.n) {
+      caja.appendChild(h('div', { class: 'etq', style: { margin: '18px 0 8px' } }, 'Personas por nivel'));
+      caja.appendChild(barras(rangos.map(function (r) {
+        return { t: (r.etiqueta || 'Nivel') + ' · desde ' + FG.formatoPuntaje(Number(r.desde), metodo), n: filas.filter(function (f) { return pt.mapa.get(f).nivel === r; }).length, c: r.color || 'gris' };
+      }), tot.n));
+    }
+    const dims = FG.dimensiones(ed.def);
+    if (dims.length) {
+      caja.appendChild(h('div', { class: 'etq', style: { margin: '18px 0 8px' } }, 'Por dimensión'));
+      caja.appendChild(h('div', { style: { overflowX: 'auto' } }, h('table', { class: 'pt-dims' },
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Dimensión'), h('th', { scope: 'col' }, 'Puntaje'), metodo !== 'suma' && rangos.length ? h('th', { scope: 'col' }, 'Nivel') : null, h('th', { scope: 'col' }, 'Respuestas'))),
+        h('tbody', {}, dims.map(function (d) {
+          const x = promedio(filas.map(function (f) { return pt.mapa.get(f).dimensiones[d]; }));
+          return h('tr', {}, h('th', { scope: 'row' }, d), h('td', {}, FG.formatoPuntaje(x.v, metodo)),
+            metodo !== 'suma' && rangos.length ? h('td', {}, chipNivel(FG.nivelDe(P, x.v))) : null, h('td', {}, String(x.n)));
+        })))));
+      if (metodo === 'suma') caja.appendChild(h('p', { class: 'ayuda', style: { marginTop: '8px' } }, 'Con «Suma ponderada» los niveles se aplican solo al total: cada dimensión suma menos puntos que el formulario completo.'));
+    }
+    return caja;
   }
 
   function barras(items, base, nota) {
@@ -1136,19 +1304,23 @@
         const pct = base ? Math.round(x.n / base * 1000) / 10 : 0;
         return h('div', { class: 'barra-f', title: x.t + ': ' + x.n + ' (' + pct + '%)' },
           h('span', { class: 'barra-et' }, x.t),
-          h('span', { class: 'barra-pista' }, x.n ? h('span', { class: 'barra-valor', style: { width: (x.n / max * 100) + '%' } }) : null),
+          h('span', { class: 'barra-pista' }, x.n ? h('span', { class: 'barra-valor' + (x.c ? ' bv-' + x.c : ''), style: { width: (x.n / max * 100) + '%' } }) : null),
           h('span', { class: 'barra-num' }, String(x.n), ' ', h('small', {}, '(' + pct + '%)')));
       })),
       nota ? h('p', { class: 'ayuda', style: { marginTop: '10px' } }, nota) : null);
   }
 
-  function resumenResultado(q, filas) {
+  function resumenResultado(q, filas, pt) {
     const caja = h('div', { class: 'rq' }, h('h3', {}, q.titulo || q.codigo));
     const vals = filas.map(function (f) { return f[q.codigo]; }).filter(function (v) { return v !== '' && v != null; });
     const n = q.tipo.indexOf('cuadricula') === 0
       ? filas.filter(function (f) { return q.filas.some(function (fl) { return f[q.codigo + '.' + fl.id] !== '' && f[q.codigo + '.' + fl.id] != null; }); }).length
       : vals.length;
-    caja.appendChild(h('div', { class: 'n' }, n + (n === 1 ? ' respuesta' : ' respuestas') + ' · ' + (FG.TIPOS[q.tipo] || {}).n + ' · ' + q.codigo));
+    // Puntaje de la pregunta (clave del borrador, por id)
+    const qClave = pt && pt.porId[q.id] && FG.puntua(pt.porId[q.id]) ? pt.porId[q.id] : null;
+    const ptQ = qClave ? promedio(filas.map(function (f) { return pt.mapa.get(f).preguntas[q.id]; })) : null;
+    caja.appendChild(h('div', { class: 'n' }, n + (n === 1 ? ' respuesta' : ' respuestas') + ' · ' + (FG.TIPOS[q.tipo] || {}).n + ' · ' + q.codigo,
+      ptQ ? h('span', { class: 'pt-marca' }, 'Puntaje promedio ' + FG.formatoPuntaje(ptQ.v) + (qClave.puntaje.invertir ? ' (invertida)' : '') + (Number(qClave.puntaje.peso) !== 1 ? ' · peso ' + qClave.puntaje.peso : '') + (qClave.puntaje.dimension ? ' · ' + qClave.puntaje.dimension : '')) : null));
     if (!n) { caja.appendChild(h('p', { class: 'ayuda' }, 'Sin respuestas todavía.')); return caja; }
 
     const contar = function (textos, separar) {
@@ -1209,13 +1381,15 @@
           return { fila: fl.texto, m: m, tot: filas.filter(function (f) { return f[q.codigo + '.' + fl.id]; }).length };
         });
         caja.appendChild(h('div', { style: { overflowX: 'auto' } }, h('table', { class: 'calor' },
-          h('thead', {}, h('tr', {}, h('th', {}), cols.map(function (c) { return h('th', { scope: 'col' }, c); }))),
-          h('tbody', {}, datos.map(function (d) {
+          h('thead', {}, h('tr', {}, h('th', {}), cols.map(function (c) { return h('th', { scope: 'col' }, c); }), ptQ ? h('th', { scope: 'col', class: 'pt-col' }, 'Puntaje') : null)),
+          h('tbody', {}, datos.map(function (d, i) {
+            const fl = q.filas[i];
+            const ptFila = ptQ ? promedio(filas.map(function (f) { return FG.puntajePregunta(qClave, qClave.puntaje, f, q, fl.id); })) : null;
             return h('tr', {}, h('th', { scope: 'row' }, d.fila), cols.map(function (c) {
               const v = d.m[c] || 0; const k = v / maxC;
               const pct = d.tot ? Math.round(v / d.tot * 100) : 0;
               return h('td', { title: d.fila + ' · ' + c + ': ' + v + ' (' + pct + '%)', style: { background: 'color-mix(in srgb, #015EA3 ' + Math.round(8 + k * 82) + '%, #FFFFFF)', color: k > 0.5 ? '#FFFFFF' : '#1E1B31' } }, v + ' · ' + pct + '%');
-            }));
+            }), ptFila ? h('td', { class: 'pt-col', title: 'Puntaje promedio de la fila (' + ptFila.n + ' respuestas con valor)' }, FG.formatoPuntaje(ptFila.v)) : null);
           })))));
         caja.appendChild(h('p', { class: 'ayuda', style: { marginTop: '8px' } }, 'Cada celda: número de respuestas · porcentaje de la fila. Más oscuro = más respuestas.'));
         break;
@@ -1244,43 +1418,113 @@
     return columnas.map(function (c) { return mapa[c] || c; });
   }
 
-  function tablaRespuestas(def, R, filas) {
+  /** Columnas calculadas de puntuación: total, nivel y una por dimensión. */
+  function columnasPuntaje(pt) {
+    if (!pt) return [];
+    const redondear = function (v) { return v == null || !isFinite(v) ? '' : Math.round(v * 10000) / 10000; };
+    const cols = [
+      { et: 'Puntaje', val: function (f) { return redondear(pt.mapa.get(f).total); } },
+      { et: 'Nivel', nivel: true, val: function (f) { const n = pt.mapa.get(f).nivel; return n ? (n.etiqueta || 'Desde ' + n.desde) : ''; } }
+    ];
+    FG.dimensiones(ed.def).forEach(function (d) { cols.push({ et: 'Puntaje · ' + d, val: function (f) { return redondear(pt.mapa.get(f).dimensiones[d]); } }); });
+    return cols;
+  }
+
+  function tablaRespuestas(def, R, filas, pt) {
     const etiquetas = etiquetasColumnas(def, R.columnas);
     const indices = R.columnas.map(function (c, i) { return i; }).filter(function (i) { return R.columnas[i] !== 'ID respuesta'; });
+    const extra = columnasPuntaje(pt);
+    const metodo = pt ? ed.def.puntuacion.metodo : null;
     const cuerpo = h('tbody', {});
     const contador = h('span', { class: 'ayuda' });
     const pintar = function (t) {
       t = (t || '').toLowerCase();
-      const ver = filas.filter(function (f) { return !t || R.columnas.some(function (c) { return String(f[c] == null ? '' : f[c]).toLowerCase().indexOf(t) >= 0; }); });
+      const ver = filas.filter(function (f) {
+        return !t || R.columnas.some(function (c) { return String(f[c] == null ? '' : f[c]).toLowerCase().indexOf(t) >= 0; })
+          || extra.some(function (x) { return x.nivel && String(x.val(f)).toLowerCase().indexOf(t) >= 0; });
+      });
       cuerpo.replaceChildren.apply(cuerpo, ver.slice(0, 500).map(function (f) {
-        return h('tr', {}, indices.map(function (i) {
+        const celdas = indices.map(function (i) {
           const c = R.columnas[i]; let v = f[c];
           if (c === 'Marca temporal') v = fecha(v, true);
           const s = v == null ? '' : String(v);
           return h('td', {}, /^https:\/\/(drive|docs)\.google\.com\//.test(s) ? s.split('\n').map(function (u, k) { return h('div', {}, h('a', { href: u, target: '_blank', rel: 'noopener' }, 'Archivo ' + (k + 1))); }) : s);
-        }));
+        });
+        const calc = extra.map(function (x) {
+          if (x.nivel) return h('td', { class: 'pt-col' }, chipNivel(pt.mapa.get(f).nivel));
+          const v = x.val(f);
+          return h('td', { class: 'pt-col' }, v === '' ? '—' : FG.formatoPuntaje(v, metodo));
+        });
+        return h('tr', {}, celdas.slice(0, 1).concat(calc, celdas.slice(1)));
       }));
       contador.textContent = ver.length > 500 ? 'Se muestran 500 de ' + ver.length + '. Descarga el Excel para verlas todas.' : ver.length + ' de ' + filas.length;
     };
     pintar('');
+    const encab = indices.map(function (i) { return h('th', { scope: 'col', title: etiquetas[i] }, etiquetas[i]); });
+    const encabExtra = extra.map(function (x) { return h('th', { scope: 'col', class: 'pt-col', title: x.et }, x.et); });
     return h('div', {},
       h('div', { class: 'filtros' }, h('input', { class: 'inp', type: 'search', placeholder: 'Buscar en las respuestas', 'aria-label': 'Buscar en las respuestas', oninput: function (e) { pintar(e.target.value); } }), contador),
       h('div', { class: 'tabla-w' }, h('table', { class: 'tabla' },
-        h('thead', {}, h('tr', {}, indices.map(function (i) { return h('th', { scope: 'col', title: etiquetas[i] }, etiquetas[i]); }))),
+        h('thead', {}, h('tr', {}, encab.slice(0, 1).concat(encabExtra, encab.slice(1)))),
         cuerpo)));
   }
 
-  async function exportarExcel(def, R, filas) {
+  /** Hoja «Puntuación» del Excel: resumen, dimensiones, niveles y la clave usada. */
+  function hojaPuntuacion(XLSX, filas, pt) {
+    const P = ed.def.puntuacion;
+    const metodo = FG.METODOS[P.metodo] ? P.metodo : 'promedio';
+    const r4 = function (v) { return v == null || !isFinite(v) ? '' : Math.round(v * 10000) / 10000; };
+    const etq = function (n) { return n ? (n.etiqueta || 'Desde ' + n.desde) : ''; };
+    const tot = promedio(filas.map(function (f) { return pt.mapa.get(f).total; }));
+    const a = [['Puntuación', ''], ['Método', FG.METODOS[metodo].n], ['Índice general', r4(tot.v)], ['Nivel', etq(FG.nivelDe(P, tot.v))],
+      ['Respuestas con puntaje', tot.n], ['Calculado el', new Date().toLocaleString('es-MX')], []];
+    const dims = FG.dimensiones(ed.def);
+    if (dims.length) {
+      a.push(['Dimensión', 'Puntaje promedio', 'Nivel', 'Respuestas']);
+      dims.forEach(function (d) {
+        const x = promedio(filas.map(function (f) { return pt.mapa.get(f).dimensiones[d]; }));
+        a.push([d, r4(x.v), metodo === 'suma' ? '' : etq(FG.nivelDe(P, x.v)), x.n]);
+      });
+      a.push([]);
+    }
+    const rangos = rangosOrdenados(P);
+    if (rangos.length) {
+      a.push(['Nivel', 'Desde', 'Color']);
+      rangos.forEach(function (r) { a.push([r.etiqueta || '', Number(r.desde), FG.COLORES_NIVEL[r.color] || '']); });
+      a.push([]);
+    }
+    a.push(['Columna', 'Pregunta', 'Dimensión', 'Peso', 'Invertir', 'Valores', 'Puntaje promedio']);
+    ed.def.secciones.forEach(function (s) {
+      s.preguntas.forEach(function (q) {
+        const p = FG.puntua(q); if (!p) return;
+        const lista = FG.listaValuada(q);
+        const rg = FG.rangoPuntaje(q, p);
+        const valores = lista ? lista.map(function (o) { const v = p.valores[o.id]; return o.texto + ' = ' + (v === undefined || v === '' ? 'no cuenta' : v); }).join(' | ')
+          : 'Número elegido' + (rg ? ' (' + rg[0] + ' a ' + rg[1] + ')' : '');
+        const x = promedio(filas.map(function (f) { return pt.mapa.get(f).preguntas[q.id]; }));
+        a.push([q.codigo, q.titulo, p.dimension || '', Number(p.peso) || 0, p.invertir ? 'Sí' : 'No', valores, r4(x.v)]);
+      });
+    });
+    const hoja = XLSX.utils.aoa_to_sheet(a);
+    hoja['!cols'] = [{ wch: 24 }, { wch: 50 }, { wch: 18 }, { wch: 12 }, { wch: 10 }, { wch: 60 }, { wch: 16 }];
+    return hoja;
+  }
+
+  async function exportarExcel(def, R, filas, pt) {
     try {
       await cargarScript(URL_XLSX);
       const XLSX = window.XLSX;
-      const etiquetas = etiquetasColumnas(def, R.columnas);
+      const extra = columnasPuntaje(pt);
+      // Las columnas de puntaje van después de «Versión» (o al inicio si no existe).
+      const pos = Math.max(R.columnas.indexOf('Versión'), R.columnas.indexOf('ID respuesta'), R.columnas.indexOf('Marca temporal')) + 1;
+      const insertar = function (lista, nuevos) { return lista.slice(0, pos).concat(nuevos, lista.slice(pos)); };
+      const etiquetas = insertar(etiquetasColumnas(def, R.columnas), extra.map(function (x) { return x.et; }));
       const datos = [etiquetas].concat(filas.slice().reverse().map(function (f) {
-        return R.columnas.map(function (c) {
+        return insertar(R.columnas.map(function (c) {
           const v = f[c];
           if (c === 'Marca temporal' && v) { const d = new Date(v); return isNaN(d) ? v : d; }
           return v == null ? '' : v;
-        });
+        }), extra.map(function (x) { return x.val(f); }));
       }));
       const hoja = XLSX.utils.aoa_to_sheet(datos, { cellDates: true });
       hoja['!cols'] = etiquetas.map(function (e, i) { return { wch: i === 0 ? 18 : Math.min(40, Math.max(12, String(e).length)) }; });
@@ -1298,6 +1542,7 @@
       const libro = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(libro, hoja, 'Respuestas');
       XLSX.utils.book_append_sheet(libro, hojaDic, 'Diccionario');
+      if (pt) XLSX.utils.book_append_sheet(libro, hojaPuntuacion(XLSX, filas, pt), 'Puntuación');
       const nombre = (def.titulo || 'Respuestas').replace(/[\\/:*?"<>|]/g, '').slice(0, 60) + ' ' + new Date().toISOString().slice(0, 10) + '.xlsx';
       XLSX.writeFile(libro, nombre);
     } catch (e) { aviso(e.message, true); }

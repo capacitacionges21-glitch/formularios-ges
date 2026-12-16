@@ -124,6 +124,19 @@ Si `API_URL` está vacía, todo funciona en el navegador sin servidor: cualquier
 
 **Resultados:** resumen por pregunta (barras con conteo y porcentaje, promedio, mediana, mínimo y máximo de escalas, mapa de calor de cuadrículas), tabla con búsqueda, descarga en Excel (hojas *Respuestas* y *Diccionario*) y acceso directo a la hoja de Google.
 
+**Puntuación (ponderaciones, desde 1.0.5 con servidor 1.1.0):** en *Ajustes › Puntuación* se activa el cálculo y se eligen el método y los niveles de interpretación.
+- **Métodos:** promedio ponderado, suma ponderada o porcentaje del máximo.
+- **Niveles:** por ejemplo, Verde desde 4.2, Amarillo desde 3.5 y Rojo debajo.
+- **Por pregunta** (*Cuenta para el puntaje*): un valor por opción o, en cuadrículas, por columna. Las escalas y calificaciones valen el número elegido. Cada pregunta lleva además peso, dimensión e *Invertir*.
+- **Opciones sin valor:** una opción vacía, como «No aplica», no suma ni baja el promedio.
+- **Qué muestra Respuestas:** el índice general con su nivel, las personas por nivel, el promedio por dimensión, el puntaje promedio por pregunta y por fila de cuadrícula, y el puntaje y nivel de cada respuesta.
+- **Excel:** agrega columnas de puntaje y una hoja *Puntuación* con el resumen y la clave usada.
+- **En el layout:** columnas `Valores` (`1 | 2 | 3 | 4 | 5 | -`), `Peso`, `Dimensión` e `Invertir`, y en la hoja *Formulario* los campos `Puntuación`, `Método de puntuación` y `Niveles de puntuación` (`4.2 = Verde | 3.5 = Amarillo | 0 = Rojo`).
+
+La clave nunca se envía a quien responde: el servidor la quita de la versión pública. La hoja de Google guarda solo las respuestas, y el puntaje se calcula en el panel con la clave vigente. Por eso un cambio de valores se aplica también a las respuestas ya recibidas, sin publicar de nuevo.
+
+Si el servidor instalado es anterior a la 1.1.0, descarta los valores al guardar y el panel lo advierte. Para corregirlo, actualiza el servidor (sección «Actualizar el servidor sin cambiar la URL»).
+
 **Seguridad:** contraseñas con sal y hash SHA-256 iterado, nunca en texto; bloqueo de 15 minutos tras 5 intentos fallidos; sesiones de 6 horas; roles Administrador, Editor y Consulta; bitácora de acciones; validación de todas las respuestas en el servidor (tipos, opciones, rangos, tamaño y extensión de archivos); textos que empiezan con `=`, `+`, `-` o `@` se guardan como texto para evitar fórmulas inyectadas; campo trampa contra robots; protección contra envíos duplicados.
 
 ---
@@ -138,6 +151,7 @@ Si `API_URL` está vacía, todo funciona en el navegador sin servidor: cualquier
 | Imágenes de diseño | Se guardan dentro de la definición del formulario. Muchas imágenes grandes hacen más lento el guardado y la carga. | El panel comprime automáticamente; usa pocas imágenes por formulario. |
 | Datos personales | La LFPDPPP exige aviso de privacidad, y consentimiento expreso para datos sensibles (salud, por ejemplo). | Incluye el aviso en la descripción del formulario y evita pedir datos sensibles si no son necesarios. |
 | URL pública | El repositorio y `config.js` son públicos; la URL del servidor también, por diseño. No contienen contraseñas. Todo lo administrativo exige sesión. | No guardes contraseñas ni llaves en el repositorio. |
+| Puntuación retroactiva | Cambiar valores, pesos o niveles recalcula todos los puntajes, también los de respuestas anteriores. Si una opción cambia de texto después de recibir respuestas, esas respuestas viejas ya no encuentran su valor. | Fija la clave antes de abrir la encuesta. Si debes cambiarla a mitad del periodo, descarga antes el Excel como respaldo. |
 | Renombrar el repositorio | Cambia la dirección del sitio y rompe los enlaces y QR ya repartidos. | Define el nombre definitivo antes de difundir el primer formulario. |
 
 ---

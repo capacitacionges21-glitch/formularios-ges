@@ -82,7 +82,7 @@
       }
       case 'formulario.obtener': {
         const f = fila(d.id); const doc = leer('def_' + d.id);
-        return { resumen: f, def: doc.borrador, publicado: doc.publicado ? { version: doc.publicado.version } : null, hojaUrl: null, carpetaUrl: null };
+        return { resumen: f, def: doc.borrador, servidor: '1.1.0', publicado: doc.publicado ? { version: doc.publicado.version } : null, hojaUrl: null, carpetaUrl: null };
       }
       case 'formulario.guardar': {
         const f = fila(d.id); const doc = leer('def_' + d.id);
@@ -113,7 +113,7 @@
         if (!f || !doc) throw new ErrorApi('Formulario no encontrado.', 'NO_EXISTE');
         if (!doc.publicado || f.estado === 'borrador' || f.estado === 'archivado') throw new ErrorApi('Este formulario no está disponible.', 'NO_DISPONIBLE');
         const disp = disponible(f, doc.publicado);
-        return { def: doc.publicado, abierto: disp.abierto, motivo: disp.motivo };
+        return { def: FG.sinClave(doc.publicado), abierto: disp.abierto, motivo: disp.motivo };
       }
       case 'respuesta.enviar': {
         const f = fila(d.formId); const doc = leer('def_' + d.formId); const pub = doc.publicado;

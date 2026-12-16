@@ -47,13 +47,44 @@
   const GRUPOS = { imagen: 'imagen', imagenes: 'imagen', pdf: 'pdf', word: 'word', excel: 'excel', csv: 'excel', powerpoint: 'presentacion', presentacion: 'presentacion', video: 'video', audio: 'audio' };
 
   /* ---------- columnas del layout ---------- */
-  const COLS = ['Tipo', 'Código', 'Pregunta', 'Ayuda', 'Obligatoria', 'Opciones', 'Filas', 'Columnas', 'Mínimo', 'Máximo', 'Etiqueta inicial', 'Etiqueta final', 'Incluir Otro', 'Orden aleatorio', 'Detalle'];
+  const COLS = ['Tipo', 'Código', 'Pregunta', 'Ayuda', 'Obligatoria', 'Opciones', 'Filas', 'Columnas', 'Mínimo', 'Máximo', 'Etiqueta inicial', 'Etiqueta final', 'Incluir Otro', 'Orden aleatorio', 'Detalle',
+    'Valores', 'Peso', 'Dimensión', 'Invertir'];
   const CAMPOS = [
     ['Título', 'titulo'], ['Descripción', 'descripcion'], ['Mensaje final', 'mensajeFinal'], ['Mensaje cuando está cerrado', 'mensajeCerrado'],
     ['Tema', 'tema'], ['Estilo de opciones', 'estiloOpciones'], ['Color principal', 'primario'], ['Letra de títulos', 'fuenteTitulos'], ['Letra del texto', 'fuenteTexto'],
     ['Numerar preguntas', 'numerarPreguntas'], ['Mostrar barra de avance', 'mostrarProgreso'], ['Permitir enviar otra respuesta', 'otraRespuesta'],
-    ['Abre el', 'apertura'], ['Cierra el', 'cierre'], ['Límite de respuestas', 'limiteRespuestas']
+    ['Abre el', 'apertura'], ['Cierra el', 'cierre'], ['Límite de respuestas', 'limiteRespuestas'],
+    ['Puntuación', 'puntuacion'], ['Método de puntuación', 'metodo'], ['Niveles de puntuación', 'niveles']
   ];
+
+  /* ---------- puntuación ---------- */
+  const NO_CUENTA = /^(-|—|na|n\/a|nocuenta|noaplica|vacio)$/;
+  const numero = function (v) { if (typeof v === 'number') return v; const s = String(v == null ? '' : v).trim().replace(',', '.'); return s !== '' && isFinite(Number(s)) ? Number(s) : NaN; };
+  const COLOR_NOMBRE = { verde: 'ok', amarillo: 'warn', naranja: 'warn', ambar: 'warn', rojo: 'bad', azul: 'azul', gris: 'gris' };
+  function colorDe(texto) {
+    const n = norm(texto);
+    for (const k in COLOR_NOMBRE) { if (n.indexOf(k) >= 0) return COLOR_NOMBRE[k]; }
+    return 'gris';
+  }
+  /** «4.2 = Verde | 3.5 = Amarillo | 0 = Rojo»; el color sale del nombre o de «(verde)» al final. */
+  function leerNiveles(v) {
+    const out = [], malos = [];
+    String(v == null ? '' : v).split(/\r?\n|\||;/).map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (p) {
+      const m = /^(-?\d+(?:[.,]\d+)?)\s*[=:]?\s*(.*)$/.exec(p);
+      if (!m) { malos.push(p); return; }
+      let etq = m[2].trim(), color = '';
+      const c = /\(([^)]+)\)\s*$/.exec(etq);
+      if (c && colorDe(c[1]) !== 'gris') { color = colorDe(c[1]); etq = etq.slice(0, c.index).trim(); }
+      out.push({ desde: Number(m[1].replace(',', '.')), etiqueta: etq.slice(0, 40), color: color || colorDe(etq) });
+    });
+    return { rangos: out.slice(0, 10), malos: malos };
+  }
+  function escribirNiveles(rangos) {
+    return (rangos || []).filter(function (r) { return r.desde !== '' && r.desde != null; }).map(function (r) {
+      const etq = r.etiqueta || '';
+      return r.desde + ' = ' + etq + (colorDe(etq) === (r.color || 'gris') ? '' : ' (' + (FG.COLORES_NIVEL[r.color] || 'Gris').toLowerCase() + ')');
+    }).join(' | ');
+  }
 
   /** Lista de una celda: un elemento por renglón o separado con «|». «[ID] Texto» fija el identificador. */
   function lista(v, pref, max, avisos, donde) {
@@ -106,11 +137,14 @@
       /* CSV o texto: Excel lo guarda en UTF-8 («CSV UTF-8») o en Windows-1252 («CSV») */
       let texto;
       try { texto = new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { texto = new TextDecoder('windows-1252').decode(b); }
-      wb = XLSX.read(texto.replace(/^﻿/, ''), { type: 'string', cellDates: true });
+      // raw: el CSV se lee como texto; si no, «1,5» (decimal en español) se convierte en 15.
+      wb = XLSX.read(texto.replace(/^﻿/, ''), { type: 'string', raw: true });
     }
     const def = FG.definicionVacia('Formulario sin título');
     def.secciones = [];
     def.ajustes.numerarPreguntas = false;
+    const P = { activo: false, metodo: 'promedio', rangos: [] };
+    let activoExplicito = false;
 
     /* Hoja Formulario */
     const hf = hoja(wb, 'Formulario');
@@ -151,6 +185,19 @@
             break;
           }
           case 'limiteRespuestas': A.limiteRespuestas = Math.max(0, Math.floor(Number(v) || 0)); break;
+          case 'puntuacion': P.activo = esSi(v); activoExplicito = true; break;
+          case 'metodo': {
+            const n = norm(v);
+            const k = Object.keys(FG.METODOS).find(function (m) { return n.indexOf(m) >= 0 || norm(FG.METODOS[m].n) === n; });
+            if (k) P.metodo = k; else avisos.push('Formulario, fila ' + (i + 1) + ': método «' + v + '» no reconocido; usa Promedio, Suma o Porcentaje. Se usó Promedio.');
+            break;
+          }
+          case 'niveles': {
+            const nv = leerNiveles(v);
+            P.rangos = nv.rangos;
+            if (nv.malos.length) avisos.push('Formulario, fila ' + (i + 1) + ': no se entendió el nivel «' + nv.malos[0] + '». Escribe «valor = nombre», por ejemplo 4.2 = Verde.');
+            break;
+          }
         }
       });
     }
@@ -232,11 +279,44 @@
       if (tipo === 'texto_info' && detalle) {
         if (/^https:\/\/(www\.)?(youtube\.com|youtu\.be)\//.test(detalle)) c.video = detalle; else avisos.push(nombre + ': en «Detalle» solo se acepta un enlace de YouTube.');
       }
+      /* Puntuación: la pregunta cuenta si tiene Valores, Peso, Dimensión o Invertir */
+      const vTxt = String(val(r, 'Valores') == null ? '' : val(r, 'Valores')).trim();
+      const pesoV = val(r, 'Peso'), dimTxt = txt(val(r, 'Dimensión'), 60), invV = val(r, 'Invertir');
+      if (vTxt || String(pesoV).trim() !== '' || dimTxt || esSi(invV)) {
+        if (FG.PUNTUABLES.indexOf(tipo) < 0) avisos.push(nombre + ': «' + (FG.TIPOS[tipo] || {}).n + '» no se puede puntuar; se ignoraron Valores, Peso y Dimensión.');
+        else {
+          const p = { incluir: true, valores: {}, peso: 1, dimension: dimTxt, invertir: esSi(invV) };
+          if (String(pesoV).trim() !== '') {
+            const w = numero(pesoV);
+            if (isFinite(w) && w >= 0) p.peso = w; else errores.push(nombre + ': el peso «' + pesoV + '» debe ser un número mayor o igual a 0.');
+          }
+          const lst = FG.listaValuada(q);
+          if (vTxt && !lst) avisos.push(nombre + ': en escalas y calificaciones vale el número elegido; se ignoró «Valores».');
+          if (vTxt && lst) {
+            const partes = vTxt.split(/\r?\n|\||;/).map(function (x) { return x.trim(); });
+            if (partes.length > 1 && partes[partes.length - 1] === '' && partes.length === lst.length + 1) partes.pop();
+            const que = tipo === 'cuadricula_unica' ? 'columnas' : 'opciones';
+            if (partes.length !== lst.length) avisos.push(nombre + ': «Valores» tiene ' + partes.length + ' elementos y hay ' + lst.length + ' ' + que + '; se asignaron en orden.');
+            partes.forEach(function (x, k) {
+              if (k >= lst.length || x === '' || NO_CUENTA.test(norm(x) || x)) return;
+              const n = numero(x);
+              if (isFinite(n)) p.valores[lst[k].id] = n;
+              else errores.push(nombre + ': en «Valores» el elemento ' + (k + 1) + ' («' + x + '») no es un número. Usa - para «no cuenta».');
+            });
+          }
+          if (lst && !Object.keys(p.valores).length) avisos.push(nombre + ': cuenta para el puntaje pero no tiene «Valores»; no sumará hasta que se los asignes.');
+          q.puntaje = p;
+        }
+      }
       const todo = [q.titulo, q.ayuda].concat(q.opciones.map(function (o) { return o.texto; })).join(' ');
       if (/pendiente/i.test(todo)) avisos.push(nombre + ': contiene la palabra «PENDIENTE». Revísala antes de publicar.');
       sec.preguntas.push(q);
     }
     if (!def.secciones.length || !def.secciones.some(function (s) { return s.preguntas.length; })) errores.push('El layout no tiene preguntas.');
+    const conPuntaje = def.secciones.some(function (s) { return s.preguntas.some(function (q) { return q.puntaje; }); });
+    if (!activoExplicito && conPuntaje) P.activo = true;
+    if (P.activo || conPuntaje || P.rangos.length) def.puntuacion = P;
+    if (P.activo && !conPuntaje) avisos.push('La puntuación está activa pero ninguna pregunta tiene Valores, Peso o Dimensión.');
     def.secciones.forEach(function (s, k) { if (!s.preguntas.length && def.secciones.length > 1) avisos.push('La sección ' + (k + 1) + (s.titulo ? ' «' + s.titulo + '»' : '') + ' no tiene preguntas.'); });
     return { def: def, errores: errores.slice(0, 30), avisos: avisos.slice(0, 30) };
   };
@@ -262,6 +342,11 @@
       ['3. Para empezar una sección nueva, escribe una fila con Tipo = Sección; su título va en «Pregunta» y su descripción en «Ayuda».'],
       ['4. Opciones, Filas y Columnas: una por renglón dentro de la celda (Alt + Enter) o separadas con |.'],
       ['   Si quieres fijar el identificador de una fila de cuadrícula, escríbelo entre corchetes: [R1] El área responde a tiempo.'],
+      ['8. Puntuación (opcional): llena «Valores», «Peso», «Dimensión» o «Invertir» en las preguntas que deben contar.'],
+      ['   Valores: un número por opción (o por columna en cuadrículas), en el mismo orden y separados con |. Ej.: 1 | 2 | 3 | 4 | 5 | -'],
+      ['   Usa - en la opción que no debe contar, como «No aplica». En escalas y calificaciones vale el número elegido: solo llena Peso o Dimensión.'],
+      ['   En la hoja «Formulario» define el método (Promedio, Suma o Porcentaje) y los niveles: 4.2 = Verde | 3.5 = Amarillo | 0 = Rojo'],
+      ['   Los valores no se muestran a quien responde; solo se usan en los resultados del panel.'],
       ['5. «Código» es el nombre de la columna en la hoja de respuestas. Si lo dejas vacío se numera solo (P1, P2…). Sin acentos ni espacios.'],
       ['6. «Obligatoria», «Incluir Otro» y «Orden aleatorio»: escribe Sí o déjalo vacío.'],
       ['7. Carga el archivo en el panel: Nuevo formulario › Cargar layout. Se crea como borrador para que lo revises antes de publicar.'],
@@ -283,7 +368,10 @@
       ['Permitir enviar otra respuesta', siNo(A.otraRespuesta !== false), 'Sí o No'],
       ['Abre el', fechaTexto(A.apertura), 'Opcional, AAAA-MM-DD HH:MM'],
       ['Cierra el', fechaTexto(A.cierre), 'Opcional, AAAA-MM-DD HH:MM'],
-      ['Límite de respuestas', A.limiteRespuestas || '', 'Opcional']
+      ['Límite de respuestas', A.limiteRespuestas || '', 'Opcional'],
+      ['Puntuación', def.puntuacion && def.puntuacion.activo ? 'Sí' : 'No', 'Sí para calcular puntaje con Valores, Peso y Dimensión de la hoja Preguntas'],
+      ['Método de puntuación', FG.METODOS[(def.puntuacion || {}).metodo] ? FG.METODOS[def.puntuacion.metodo].n : FG.METODOS.promedio.n, 'Promedio ponderado, Suma ponderada o Porcentaje del máximo'],
+      ['Niveles de puntuación', escribirNiveles((def.puntuacion || {}).rangos), 'Ej.: 4.2 = Verde | 3.5 = Amarillo | 0 = Rojo. Cada nivel aplica desde su valor hacia arriba']
     ]);
     const preg = [COLS];
     (def.secciones || []).forEach(function (s, si) {
@@ -305,6 +393,14 @@
         if (q.tipo === 'archivo') { put('Máximo', c.maxArchivos || 1); put('Detalle', (c.tipos || []).join(', ')); }
         if (q.tipo === 'foto') { put('Máximo', c.maxArchivos || 3); put('Detalle', c.soloCamara ? 'solo cámara' : ''); }
         if (q.tipo === 'texto_info') put('Detalle', c.video || '');
+        const p = FG.puntua(q);
+        if (p) {
+          const lst = FG.listaValuada(q);
+          if (lst) put('Valores', lst.map(function (o) { const v = (p.valores || {})[o.id]; return v === undefined || v === null || v === '' ? '-' : v; }).join(' | '));
+          put('Peso', p.peso === undefined || p.peso === '' ? 1 : p.peso);
+          put('Dimensión', p.dimension || '');
+          put('Invertir', p.invertir ? 'Sí' : '');
+        }
         preg.push(r);
       });
     });
@@ -330,7 +426,7 @@
     const hI = XLSX.utils.aoa_to_sheet(instr); hI['!cols'] = [{ wch: 120 }];
     const hF = XLSX.utils.aoa_to_sheet(form); hF['!cols'] = [{ wch: 30 }, { wch: 70 }, { wch: 60 }];
     const hP = XLSX.utils.aoa_to_sheet(preg);
-    hP['!cols'] = [{ wch: 26 }, { wch: 10 }, { wch: 60 }, { wch: 40 }, { wch: 11 }, { wch: 50 }, { wch: 50 }, { wch: 34 }, { wch: 9 }, { wch: 9 }, { wch: 18 }, { wch: 18 }, { wch: 11 }, { wch: 13 }, { wch: 24 }];
+    hP['!cols'] = [{ wch: 26 }, { wch: 10 }, { wch: 60 }, { wch: 40 }, { wch: 11 }, { wch: 50 }, { wch: 50 }, { wch: 34 }, { wch: 9 }, { wch: 9 }, { wch: 18 }, { wch: 18 }, { wch: 11 }, { wch: 13 }, { wch: 24 }, { wch: 28 }, { wch: 8 }, { wch: 18 }, { wch: 10 }];
     hP['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(1, preg.length - 1), c: COLS.length - 1 } }) };
     const hT = XLSX.utils.aoa_to_sheet(tipos); hT['!cols'] = [{ wch: 30 }, { wch: 45 }, { wch: 90 }];
     XLSX.utils.book_append_sheet(wb, hI, 'Instrucciones');

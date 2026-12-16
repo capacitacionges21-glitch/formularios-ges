@@ -172,6 +172,140 @@
     while (i >= 0 && i < def.secciones.length && g++ < 200) { v.push(i); i = FG.siguienteSeccion(def, i, resp); }
     return v;
   };
+
+  /* ---------- Puntuación (ponderaciones) ----------
+   * La clave (valores, pesos, rangos) vive en la definición del panel. El servidor la quita antes de
+   * entregar el formulario a quien responde. El cálculo se hace en el panel sobre las respuestas
+   * guardadas, así que un cambio de valores se refleja también en respuestas ya recibidas. */
+  FG.PUNTUABLES = ['opcion_unica', 'lista', 'casillas', 'si_no', 'escala_lineal', 'calificacion', 'cuadricula_unica'];
+  FG.METODOS = {
+    promedio: { n: 'Promedio ponderado', d: 'Promedio de los puntajes, cada pregunta multiplicada por su peso. Úsalo cuando todas las preguntas usan la misma escala (por ejemplo, de 1 a 5).' },
+    suma: { n: 'Suma ponderada', d: 'Suma de los puntajes por su peso. Úsalo para exámenes o listas de verificación donde cada acierto suma puntos.' },
+    porcentaje: { n: 'Porcentaje del máximo', d: 'Qué porcentaje del puntaje máximo posible se obtuvo (0 a 100). Úsalo cuando mezclas escalas distintas, por ejemplo 1–5 con 0–10.' }
+  };
+  FG.COLORES_NIVEL = { ok: 'Verde', warn: 'Amarillo', bad: 'Rojo', azul: 'Azul', gris: 'Gris' };
+  const esNum = function (v) { return v !== '' && v != null && v !== true && v !== false && isFinite(Number(v)); };
+  FG.puntua = function (q) { return FG.PUNTUABLES.indexOf(q.tipo) >= 0 && q.puntaje && q.puntaje.incluir ? q.puntaje : null; };
+  FG.sinClave = function (def) {
+    const d = JSON.parse(JSON.stringify(def));
+    delete d.puntuacion;
+    (d.secciones || []).forEach(function (s) { (s.preguntas || []).forEach(function (q) { delete q.puntaje; }); });
+    return d;
+  };
+  /** Opciones a las que se asigna valor según el tipo. */
+  FG.listaValuada = function (q) {
+    if (q.tipo === 'si_no') return [{ id: 'si', texto: 'Sí' }, { id: 'no', texto: 'No' }];
+    if (q.tipo === 'cuadricula_unica') return q.columnas || [];
+    if (['opcion_unica', 'lista', 'casillas'].indexOf(q.tipo) >= 0) return q.opciones || [];
+    return null; // escalas: vale el número elegido
+  };
+  /** [mínimo, máximo] posibles de una pregunta, o null si no tiene valores. */
+  FG.rangoPuntaje = function (q, p) {
+    const c = q.config || {};
+    if (q.tipo === 'escala_lineal') return [c.min === 0 ? 0 : (Number(c.min) || 1), Number(c.max) || 5];
+    if (q.tipo === 'calificacion') return [1, Number(c.max) || 5];
+    const vs = (FG.listaValuada(q) || []).map(function (o) { return p.valores && p.valores[o.id]; }).filter(esNum).map(Number);
+    if (!vs.length) return null;
+    if (q.tipo === 'casillas') {
+      return [vs.filter(function (v) { return v < 0; }).reduce(function (a, b) { return a + b; }, 0), vs.filter(function (v) { return v > 0; }).reduce(function (a, b) { return a + b; }, 0)];
+    }
+    return [Math.min.apply(null, vs), Math.max.apply(null, vs)];
+  };
+  /**
+   * Puntaje de una pregunta en una respuesta guardada (fila = { CODIGO: texto }).
+   * q y p dan la clave (borrador); qTxt da los textos y el código con que se guardó (versión publicada).
+   * opcFila: id de fila de cuadrícula para obtener solo esa fila.
+   */
+  FG.puntajePregunta = function (q, p, fila, qTxt, opcFila) {
+    qTxt = qTxt || q;
+    const rg = FG.rangoPuntaje(q, p);
+    if (!rg) return null;
+    const idDe = function (lista, t) { const o = (lista || []).find(function (x) { return x.texto === t; }); return o ? o.id : null; };
+    const val = function (id) { return id != null && p.valores && esNum(p.valores[id]) ? Number(p.valores[id]) : null; };
+    const inv = function (v) { return v == null ? null : (p.invertir ? rg[0] + rg[1] - v : v); };
+    const celda = fila[qTxt.codigo];
+    const txt = celda == null ? '' : String(celda);
+    switch (q.tipo) {
+      case 'opcion_unica': case 'lista': return inv(val(idDe(qTxt.opciones, txt)));
+      case 'si_no': return inv(val(txt === 'Sí' ? 'si' : txt === 'No' ? 'no' : null));
+      case 'casillas': {
+        if (!txt) return null;
+        const vs = txt.split('; ').map(function (t) { return val(idDe(qTxt.opciones, t)); }).filter(function (v) { return v != null; });
+        return vs.length ? inv(vs.reduce(function (a, b) { return a + b; }, 0)) : null;
+      }
+      case 'escala_lineal': case 'calificacion': return esNum(celda) ? inv(Number(celda)) : null;
+      case 'cuadricula_unica': {
+        const vs = (qTxt.filas || []).filter(function (f) { return !opcFila || f.id === opcFila; })
+          .map(function (f) { const x = fila[qTxt.codigo + '.' + f.id]; return inv(val(idDe(qTxt.columnas, x == null ? '' : String(x)))); })
+          .filter(function (v) { return v != null; });
+        return vs.length ? vs.reduce(function (a, b) { return a + b; }, 0) / vs.length : null;
+      }
+    }
+    return null;
+  };
+  /** Nombres de dimensión en el orden en que aparecen. */
+  FG.dimensiones = function (def) {
+    const out = [];
+    (def.secciones || []).forEach(function (s) { (s.preguntas || []).forEach(function (q) { const p = FG.puntua(q); if (p && p.dimension && out.indexOf(p.dimension) < 0) out.push(p.dimension); }); });
+    return out;
+  };
+  FG.nivelDe = function (P, x) {
+    if (x == null || !P || !(P.rangos || []).length) return null;
+    const r = P.rangos.filter(function (r) { return esNum(r.desde); }).slice().sort(function (a, b) { return Number(b.desde) - Number(a.desde); });
+    if (!r.length) return null;
+    return r.find(function (z) { return x >= Number(z.desde) - 1e-9; }) || r[r.length - 1];
+  };
+  /**
+   * Puntaje de una respuesta guardada: { total, nivel, dimensiones: {nombre: valor}, preguntas: {id: valor} }.
+   * def: definición con la clave (borrador). defTxt: definición con que se guardaron las respuestas (publicada).
+   */
+  FG.puntuar = function (def, fila, defTxt) {
+    const P = def.puntuacion || {};
+    const metodo = FG.METODOS[P.metodo] ? P.metodo : 'promedio';
+    const porId = {};
+    (defTxt || def).secciones.forEach(function (s) { s.preguntas.forEach(function (q) { porId[q.id] = q; }); });
+    const acum = {};
+    const sumar = function (k, v, w, rg) {
+      const a = acum[k] = acum[k] || { s: 0, w: 0, n: 0, num: 0, den: 0 };
+      a.s += w * v; a.w += w; a.n++;
+      a.num += w * (v - rg[0]); a.den += w * (rg[1] - rg[0]);
+    };
+    const preguntas = {};
+    def.secciones.forEach(function (s) {
+      s.preguntas.forEach(function (q) {
+        const p = FG.puntua(q);
+        const qTxt = porId[q.id];
+        if (!p || !qTxt) return;
+        const v = FG.puntajePregunta(q, p, fila, qTxt);
+        preguntas[q.id] = v;
+        if (v == null) return;
+        const w = esNum(p.peso) ? Number(p.peso) : 1;
+        const rg = FG.rangoPuntaje(q, p);
+        sumar('', v, w, rg);
+        if (p.dimension) sumar('d:' + p.dimension, v, w, rg);
+      });
+    });
+    const valor = function (a) {
+      if (!a || !a.n) return null;
+      if (metodo === 'suma') return a.s;
+      if (metodo === 'porcentaje') return a.den > 0 ? a.num / a.den * 100 : null;
+      return a.w > 0 ? a.s / a.w : null;
+    };
+    const dimensiones = {};
+    FG.dimensiones(def).forEach(function (d) { dimensiones[d] = valor(acum['d:' + d]); });
+    const total = valor(acum['']);
+    return { total: total, nivel: FG.nivelDe(P, total), dimensiones: dimensiones, preguntas: preguntas };
+  };
+  /** Hay puntuación activa con al menos una pregunta que cuenta. */
+  FG.tienePuntuacion = function (def) {
+    return !!(def && def.puntuacion && def.puntuacion.activo && def.secciones.some(function (s) { return s.preguntas.some(function (q) { return FG.puntua(q); }); }));
+  };
+  FG.formatoPuntaje = function (v, metodo) {
+    if (v == null || !isFinite(v)) return '—';
+    const r = Math.round(v * 100) / 100;
+    return r.toLocaleString('es-MX', { maximumFractionDigits: 2 }) + (metodo === 'porcentaje' ? ' %' : '');
+  };
+
   FG.columnasDe = function (def) {
     const cols = [];
     def.secciones.forEach(function (s) {
