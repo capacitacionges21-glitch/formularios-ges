@@ -1,0 +1,142 @@
+# Formularios GES
+
+Plataforma interna para crear formularios y encuestas, como Google Forms, con personalización visual completa: colores, tipografía, imagen de encabezado, logo, fondo con imagen o degradado, e imágenes por sección y por pregunta.
+
+- **Sitio (GitHub Pages):** el panel de administración (`index.html`) y la página que ve quien responde (`f.html?id=…`).
+- **Servidor (Google Apps Script):** guarda las definiciones en Drive, las respuestas en una hoja de Google por formulario y los archivos subidos en Drive.
+- **Quien responde no necesita cuenta de Google**, ni siquiera para subir archivos o fotos.
+
+> Etapa 1 de la propuesta: constructor tipo Google Forms con 18 tipos de pregunta, secciones con saltos, enlace, QR, resultados y Excel. Las ponderaciones y equivalencias quedan para la etapa 2.
+
+---
+
+## Contenido
+
+| Ruta | Qué es |
+|---|---|
+| `index.html` | Panel de administración: formularios, diseño, compartir, resultados, usuarios y bitácora |
+| `f.html` | Página pública para responder (`f.html?id=<id>`) |
+| `assets/js/config.js` | **Único archivo que se edita al instalar**: URL del servidor y nombre de la marca |
+| `assets/js/motor.js` | Dibuja el formulario, aplica el tema y valida respuestas (lo usan la página pública y la vista previa) |
+| `assets/js/admin.js` | Lógica del panel |
+| `assets/js/api.js` | Conexión con Apps Script y **modo demostración** |
+| `assets/js/plantillas.js` | Plantillas de inicio: encuesta de servicio, encuesta de salida y autoevaluación |
+| `assets/css/` | Estilos del panel (Design System Corporativo GES) y del formulario (personalizable) |
+| `apps-script/Codigo.gs` | **Servidor completo**: se pega tal cual en el proyecto de Apps Script |
+| `apps-script/appsscript.json` | Manifiesto opcional (zona horaria y permisos de la aplicación web) |
+
+---
+
+## Instalación (una sola vez, unos 15 minutos)
+
+### 1. Pegar el servidor en Apps Script
+
+1. Abre el proyecto **Formularios GES** en [script.google.com](https://script.google.com) con la cuenta que va a ser dueña de los datos. Todas las respuestas y los archivos se guardan en el Drive de esa cuenta.
+2. Abre `Código.gs`, borra lo que tenga (`function myFunction() {}`) y pega **todo** el contenido de [`apps-script/Codigo.gs`](apps-script/Codigo.gs). Guarda con Ctrl + S.
+3. Ve a **Configuración del proyecto** (ícono de engrane):
+   - **Zona horaria:** `(GMT-06:00) Hora central - Ciudad de México`.
+   - Opcional: marca «Mostrar el archivo de manifiesto "appsscript.json"» y pega el contenido de [`apps-script/appsscript.json`](apps-script/appsscript.json).
+
+### 2. Ejecutar la instalación
+
+1. Vuelve al editor. En la barra superior elige la función **`instalar`** y pulsa **Ejecutar**.
+2. Google pedirá permisos para Drive y Hojas de cálculo. Como el script es tuyo y no está publicado, aparece «Google no ha verificado esta app»: elige **Configuración avanzada → Ir a Formularios GES (no seguro) → Permitir**.
+3. Al terminar, abre el **Registro de ejecución**. Ahí verás:
+   - la carpeta creada en Drive (`Formularios GES`);
+   - el usuario **`admin`** y su **contraseña temporal**. Cópiala: el sistema pedirá cambiarla en el primer acceso.
+
+`instalar` crea:
+
+```
+Formularios GES/                     (carpeta en tu Drive)
+├── Formularios GES · Configuración  (hoja: Formularios, Usuarios, Bitacora)
+├── Definiciones/                    (un .json por formulario, con sus imágenes)
+├── Respuestas/                      (una hoja de Google por formulario)
+├── Archivos subidos/                (una subcarpeta por formulario)
+└── Respaldos/                       (copia diaria de la configuración, se guardan 14)
+```
+
+### 3. Publicar el servidor como aplicación web
+
+1. **Implementar → Nueva implementación**. En «Seleccionar tipo» (engrane) elige **Aplicación web**.
+2. Descripción: `v1.0`.
+3. **Ejecutar como: Yo**.
+4. **Quién tiene acceso: Cualquier usuario**. Es necesario para que respondan personas sin cuenta de Google.
+5. Pulsa **Implementar** y copia la **URL de la aplicación web**, la que termina en `/exec`.
+
+### 4. Conectar el sitio con el servidor
+
+En GitHub abre [`assets/js/config.js`](assets/js/config.js), pulsa el lápiz para editar y pega la URL:
+
+```js
+window.FG_CONFIG = {
+  API_URL: 'https://script.google.com/macros/s/AKfy…/exec',
+  MARCA: 'Formularios GES',
+  VERSION: '1.0.0'
+};
+```
+
+Guarda con **Commit changes**. `MARCA` es el nombre que aparece en el panel y al pie de cada formulario; cámbialo aquí si el proyecto adopta otro nombre.
+
+### 5. Activar GitHub Pages
+
+En el repositorio: **Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `main` / `(root)` → Save**. En uno o dos minutos el sitio queda en:
+
+```
+https://capacitacionges21-glitch.github.io/formularios-ges/
+```
+
+Entra con `admin` y la contraseña temporal, cámbiala y crea los usuarios del equipo en **Usuarios**.
+
+---
+
+## Actualizar el servidor sin cambiar la URL
+
+Si en el futuro se modifica `Codigo.gs`:
+
+1. Pega la versión nueva en `Código.gs` y guarda.
+2. **Implementar → Administrar implementaciones →** lápiz en la implementación activa **→ Versión: Nueva versión → Implementar**.
+
+**No uses «Nueva implementación»**, porque genera otra URL y habría que cambiar `config.js`. Los enlaces y QR ya repartidos no dependen de esa URL, pero el sitio sí.
+
+## Si se pierde la contraseña de `admin`
+
+En el editor de Apps Script ejecuta la función **`restablecerAdmin`** y lee la nueva contraseña temporal en el Registro de ejecución.
+
+## Modo demostración
+
+Si `API_URL` está vacía, todo funciona en el navegador sin servidor: cualquier usuario y contraseña entran y los datos se guardan solo en ese navegador. Sirve para probar el diseño y entrenar al equipo. Las respuestas **no** se comparten con nadie.
+
+---
+
+## Lo que incluye la etapa 1
+
+**Tipos de pregunta (18):** respuesta corta, párrafo, número, correo, teléfono, fecha, hora, opción única (con «Otro»), casillas (con mínimo y máximo), lista desplegable, sí/no, escala lineal (0–10 o 1–10 con etiquetas), calificación con estrellas, corazones, pulgares o caritas, cuadrícula de opción única, cuadrícula de casillas, subir archivo (tipos y tamaño configurables), foto con cámara o galería, y bloque de texto, imagen o video de YouTube.
+
+**Constructor:** secciones, saltos según respuesta («ir a la sección…» o «enviar»), orden aleatorio, preguntas obligatorias, duplicar, mover, pegar opciones desde Excel, código de columna editable, vista previa y plantillas.
+
+**Personalización:** 8 temas listos, colores libres con aviso de contraste, 16 tipografías de Google Fonts para títulos y texto, imagen de encabezado con 3 alturas, logo a la izquierda o centrado, fondo sólido, en degradado o con imagen oscurecible, esquinas rectas, suaves o redondas, 3 anchos, opciones como lista o como botones, textos de botones propios, imagen de agradecimiento, e imágenes por sección y por pregunta. La vista previa muestra la versión para computadora y para celular.
+
+**Compartir:** enlace, QR descargable en PNG (600, 1200 o 2400 px), WhatsApp, correo y código para insertar en una intranet. Estados: publicado, cerrado y archivado. Fechas de apertura y cierre y límite de respuestas.
+
+**Resultados:** resumen por pregunta (barras con conteo y porcentaje, promedio, mediana, mínimo y máximo de escalas, mapa de calor de cuadrículas), tabla con búsqueda, descarga en Excel (hojas *Respuestas* y *Diccionario*) y acceso directo a la hoja de Google.
+
+**Seguridad:** contraseñas con sal y hash SHA-256 iterado, nunca en texto; bloqueo de 15 minutos tras 5 intentos fallidos; sesiones de 6 horas; roles Administrador, Editor y Consulta; bitácora de acciones; validación de todas las respuestas en el servidor (tipos, opciones, rangos, tamaño y extensión de archivos); textos que empiezan con `=`, `+`, `-` o `@` se guardan como texto para evitar fórmulas inyectadas; campo trampa contra robots; protección contra envíos duplicados.
+
+---
+
+## Límites y riesgos conocidos
+
+| Tema | Detalle | Qué hacer |
+|---|---|---|
+| Concurrencia | Apps Script admite unas 30 ejecuciones simultáneas por usuario. Si cientos de personas envían en el mismo minuto, algunas verán «Hay muchas respuestas en este momento» y el formulario reintenta solo hasta 3 veces. | Para aplicaciones masivas, escalona el envío del enlace por área o turno. |
+| Cuenta de Google Workspace | Si la cuenta dueña pertenece a un dominio de Workspace, el administrador del dominio puede impedir el acceso «Cualquier usuario». Entonces solo responderían cuentas del dominio. | Verifica la opción en el paso 3 de la instalación. Si no aparece, pide habilitarla o usa otra cuenta. |
+| Espacio en Drive | Las fotos y archivos ocupan el Drive de la cuenta dueña (15 GB en una cuenta gratuita, compartidos con Gmail). | Limita el número y el tamaño de archivos por pregunta y archiva formularios terminados. |
+| Imágenes de diseño | Se guardan dentro de la definición del formulario. Muchas imágenes grandes hacen más lento el guardado y la carga. | El panel comprime automáticamente; usa pocas imágenes por formulario. |
+| Datos personales | La LFPDPPP exige aviso de privacidad, y consentimiento expreso para datos sensibles (salud, por ejemplo). | Incluye el aviso en la descripción del formulario y evita pedir datos sensibles si no son necesarios. |
+| URL pública | El repositorio y `config.js` son públicos; la URL del servidor también, por diseño. No contienen contraseñas. Todo lo administrativo exige sesión. | No guardes contraseñas ni llaves en el repositorio. |
+| Renombrar el repositorio | Cambia la dirección del sitio y rompe los enlaces y QR ya repartidos. | Define el nombre definitivo antes de difundir el primer formulario. |
+
+---
+
+TU ENERGÍA NOS MUEVE · V1.0 · DICIEMBRE 2026 · CREADO 16-DIC-2026 · ROL NO ESPECIFICADO

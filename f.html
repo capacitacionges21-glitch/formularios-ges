@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Formulario</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="assets/css/formulario.css">
+<style>
+  html, body { margin: 0; min-height: 100%; background: #ECECEC; }
+  #app { min-height: 100vh; }
+  .fg-cargando { display: flex; align-items: center; justify-content: center; min-height: 100vh; font-family: Arial, sans-serif; color: #4B4859; gap: 12px; }
+  .fg-cargando span { width: 18px; height: 18px; border: 3px solid #CACACA; border-top-color: #015EA3; border-radius: 50%; animation: g 0.8s linear infinite; }
+  @keyframes g { to { transform: rotate(360deg); } }
+  .fg-demo { background: #FBF0D0; color: #7A5A00; font: 600 12px/1.4 Arial, sans-serif; text-align: center; padding: 8px 12px; }
+</style>
+</head>
+<body>
+<div id="aviso-demo"></div>
+<main id="app"><div class="fg-cargando"><span></span>Cargando formulario…</div></main>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/motor.js"></script>
+<script src="assets/js/api.js"></script>
+<script src="assets/js/responder.js"></script>
+</body>
+</html>
