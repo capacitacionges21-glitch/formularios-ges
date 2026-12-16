@@ -9,7 +9,7 @@
  * Este archivo es público (GitHub Pages). No pongas aquí contraseñas ni llaves.
  */
 window.FG_CONFIG = {
-  API_URL: '',
+  API_URL: 'https://script.google.com/macros/s/AKfycbzR1M0aJGlZFp0w0hDAoWTsT6f5xfYqRtdVD5ctD1tHtwEVlq4VKUkxB_XBGVMoxGZsOQ/exec',
   MARCA: 'Formularios GES',
   VERSION: '1.0.0'
 };
