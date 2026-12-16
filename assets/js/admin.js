@@ -526,12 +526,85 @@
       FG.esImagen(valor) ? h('div', { class: 'img-prev' }, h('img', { src: valor, alt: '' }), ico('cerrar', 'Quitar imagen', function () { aplicar(''); cambio(); pintarCuerpo(); })) : null);
   }
 
+  /* Selector de tipo de pregunta: menú propio con ícono, nombre y descripción de cada tipo */
   function selectTipo(valor, alCambiar, attrs) {
+    attrs = attrs || {};
+    const t = FG.TIPOS[valor];
+    const boton = h('button', { type: 'button', class: 'inp tipo-btn' + (t ? '' : ' tipo-btn-agregar'), 'aria-haspopup': 'listbox', 'aria-expanded': 'false',
+      'aria-label': attrs['aria-label'] || 'Tipo de pregunta', title: t ? t.d : null,
+      onclick: function (e) { e.stopPropagation(); abrirMenuTipos(boton, valor, alCambiar); } },
+      t ? h('span', { class: 'tipo-ico' }, t.i) : null,
+      h('span', { class: 'tipo-btn-t' }, t ? t.n : (attrs.placeholder || 'Elegir tipo')),
+      h('span', { class: 'tipo-flecha', 'aria-hidden': 'true' }, '▾'));
+    return boton;
+  }
+
+  let menuTipos = null;
+  function cerrarMenuTipos(devolverFoco) {
+    if (!menuTipos) return;
+    const m = menuTipos; menuTipos = null;
+    m.limpiar(); m.el.remove(); m.boton.setAttribute('aria-expanded', 'false');
+    if (devolverFoco && m.boton.isConnected) m.boton.focus();
+  }
+  function abrirMenuTipos(boton, valor, alCambiar) {
+    if (menuTipos && menuTipos.boton === boton) { cerrarMenuTipos(true); return; }
+    cerrarMenuTipos();
     const grupos = {};
     Object.keys(FG.TIPOS).forEach(function (k) { const t = FG.TIPOS[k]; (grupos[t.g] = grupos[t.g] || []).push(k); });
-    return h('select', Object.assign({ class: 'inp', value: valor, onchange: function (e) { alCambiar(e.target.value); e.target.value = valor; } }, attrs || {}),
-      attrs && attrs.placeholder ? h('option', { value: '' }, attrs.placeholder) : null,
-      Object.keys(grupos).map(function (g) { return h('optgroup', { label: g }, grupos[g].map(function (k) { return h('option', { value: k }, FG.TIPOS[k].n); })); }));
+    const items = [];
+    const el = h('div', { class: 'menu-tipos', role: 'listbox', 'aria-label': 'Tipos de pregunta' },
+      Object.keys(grupos).map(function (g) {
+        return h('div', { role: 'group', 'aria-label': g }, h('div', { class: 'mt-g' }, g), grupos[g].map(function (k) {
+          const t = FG.TIPOS[k];
+          const it = h('button', { type: 'button', class: 'mt-item' + (k === valor ? ' on' : ''), role: 'option', 'aria-selected': k === valor ? 'true' : 'false',
+            onclick: function () { cerrarMenuTipos(true); if (k !== valor) alCambiar(k); } },
+            h('span', { class: 'tipo-ico' }, t.i), h('span', { class: 'mt-t' }, h('b', {}, t.n), h('small', {}, t.d)));
+          items.push(it);
+          return it;
+        }));
+      }));
+    document.body.appendChild(el);
+    const ubicar = function () {
+      /* clientWidth/clientHeight = área visible real (innerWidth crece si algo se desborda en celular) */
+      const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+      const r = boton.getBoundingClientRect();
+      const ancho = Math.min(400, vw - 16);
+      el.style.width = ancho + 'px';
+      el.style.left = Math.max(8, Math.min(r.left, vw - ancho - 8)) + 'px';
+      const abajo = vh - r.bottom - 12, arriba = r.top - 12;
+      if (abajo >= 300 || abajo >= arriba) { el.style.top = (r.bottom + 4) + 'px'; el.style.bottom = ''; el.style.maxHeight = Math.min(480, abajo) + 'px'; }
+      else { el.style.bottom = (vh - r.top + 4) + 'px'; el.style.top = ''; el.style.maxHeight = Math.min(480, arriba) + 'px'; }
+    };
+    ubicar();
+    const fuera = function (e) { if (!el.contains(e.target) && !boton.contains(e.target)) cerrarMenuTipos(); };
+    const desplazar = function (e) { if (!el.contains(e.target)) cerrarMenuTipos(); };
+    const teclas = function (e) {
+      const i = items.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); cerrarMenuTipos(true); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); items[Math.min(items.length - 1, i + 1)].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); items[Math.max(0, i - 1)].focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
+      else if (e.key === 'Tab') cerrarMenuTipos();
+    };
+    const cerrarSinFoco = function () { cerrarMenuTipos(); };
+    document.addEventListener('mousedown', fuera, true);
+    document.addEventListener('touchstart', fuera, true);
+    window.addEventListener('scroll', desplazar, true);
+    window.addEventListener('resize', cerrarSinFoco);
+    window.addEventListener('hashchange', cerrarSinFoco);
+    el.addEventListener('keydown', teclas);
+    menuTipos = { el: el, boton: boton, limpiar: function () {
+      document.removeEventListener('mousedown', fuera, true);
+      document.removeEventListener('touchstart', fuera, true);
+      window.removeEventListener('scroll', desplazar, true);
+      window.removeEventListener('resize', cerrarSinFoco);
+      window.removeEventListener('hashchange', cerrarSinFoco);
+    } };
+    boton.setAttribute('aria-expanded', 'true');
+    const actual = items.find(function (x) { return x.classList.contains('on'); }) || items[0];
+    actual.focus({ preventScroll: true });
+    if (actual !== items[0]) el.scrollTop = Math.max(0, actual.offsetTop - el.clientHeight / 2 + actual.offsetHeight / 2);
   }
 
   function destinosSeccion(si, incluirVacio) {

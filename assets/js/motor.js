@@ -42,24 +42,24 @@
 
   /* ---------- catálogo ---------- */
   FG.TIPOS = {
-    texto_corto: { n: 'Respuesta corta', g: 'Texto y datos', i: 'Aa' },
-    parrafo: { n: 'Párrafo', g: 'Texto y datos', i: '¶' },
-    numero: { n: 'Número', g: 'Texto y datos', i: '123' },
-    correo: { n: 'Correo electrónico', g: 'Texto y datos', i: '@' },
-    telefono: { n: 'Teléfono', g: 'Texto y datos', i: 'Tel' },
-    fecha: { n: 'Fecha', g: 'Texto y datos', i: 'Día' },
-    hora: { n: 'Hora', g: 'Texto y datos', i: 'Hr' },
-    opcion_unica: { n: 'Opción única', g: 'Selección', i: '◉' },
-    casillas: { n: 'Casillas (varias respuestas)', g: 'Selección', i: '☐' },
-    lista: { n: 'Lista desplegable', g: 'Selección', i: '▾' },
-    si_no: { n: 'Sí / No', g: 'Selección', i: 'S/N' },
-    escala_lineal: { n: 'Escala lineal', g: 'Escalas', i: '1–5' },
-    calificacion: { n: 'Calificación con íconos', g: 'Escalas', i: '★' },
-    cuadricula_unica: { n: 'Cuadrícula de opción única', g: 'Cuadrículas', i: '▦' },
-    cuadricula_casillas: { n: 'Cuadrícula de casillas', g: 'Cuadrículas', i: '▩' },
-    archivo: { n: 'Subir archivo', g: 'Archivos y fotos', i: '⇪' },
-    foto: { n: 'Foto (cámara o galería)', g: 'Archivos y fotos', i: '▣' },
-    texto_info: { n: 'Texto, imagen o video', g: 'Contenido', i: 'T' }
+    texto_corto: { n: 'Respuesta corta', g: 'Texto y datos', i: 'Aa', d: 'Texto libre de una línea. Ej.: nombre, puesto, número de empleado.' },
+    parrafo: { n: 'Párrafo', g: 'Texto y datos', i: '¶', d: 'Texto libre largo, en varias líneas. Ej.: comentarios o sugerencias.' },
+    numero: { n: 'Número', g: 'Texto y datos', i: '123', d: 'Solo acepta números; puedes fijar un mínimo y un máximo. Ej.: edad, años de antigüedad.' },
+    correo: { n: 'Correo electrónico', g: 'Texto y datos', i: '@', d: 'Revisa que tenga formato de correo, como nombre@empresa.com.' },
+    telefono: { n: 'Teléfono', g: 'Texto y datos', i: 'Tel', d: 'Revisa que sea un número de teléfono válido. Ej.: celular de contacto.' },
+    fecha: { n: 'Fecha', g: 'Texto y datos', i: 'Día', d: 'Se elige en un calendario. Ej.: fecha de ingreso o de la visita.' },
+    hora: { n: 'Hora', g: 'Texto y datos', i: 'Hr', d: 'Se elige la hora. Ej.: hora de entrada o de la incidencia.' },
+    opcion_unica: { n: 'Opción única', g: 'Selección', i: '◉', d: 'Todas las opciones a la vista; se elige solo una. Ej.: giro, turno.' },
+    casillas: { n: 'Casillas (varias respuestas)', g: 'Selección', i: '☐', d: 'Se pueden marcar varias opciones. Ej.: cursos que ha tomado.' },
+    lista: { n: 'Lista desplegable', g: 'Selección', i: '▾', d: 'Menú que se abre para elegir una opción; ideal para listas largas. Ej.: sucursal, estado.' },
+    si_no: { n: 'Sí / No', g: 'Selección', i: 'S/N', d: 'Dos botones para responder Sí o No. Ej.: ¿recibiste tu inducción?' },
+    escala_lineal: { n: 'Escala lineal', g: 'Escalas', i: '1–5', d: 'Elegir un número en una escala (de 0 o 1 hasta 10) con etiquetas en los extremos. Ej.: del 0 al 10, ¿qué tanto nos recomendarías?' },
+    calificacion: { n: 'Calificación con íconos', g: 'Escalas', i: '★', d: 'Calificar con estrellas, corazones, pulgares o caritas. Ej.: califica la atención recibida.' },
+    cuadricula_unica: { n: 'Cuadrícula de opción única', g: 'Cuadrículas', i: '▦', d: 'Tabla: varias afirmaciones (filas) con la misma escala (columnas); una respuesta por fila. Ej.: satisfacción de 1 a 5.' },
+    cuadricula_casillas: { n: 'Cuadrícula de casillas', g: 'Cuadrículas', i: '▩', d: 'Tabla donde se pueden marcar varias columnas por fila. Ej.: qué días usa cada servicio.' },
+    archivo: { n: 'Subir archivo', g: 'Archivos y fotos', i: '⇪', d: 'Adjuntar documentos: PDF, Word, Excel, imágenes, etc. Se guardan en Drive.' },
+    foto: { n: 'Foto (cámara o galería)', g: 'Archivos y fotos', i: '▣', d: 'Tomar una foto con el celular o elegirla de la galería. Ej.: evidencia de una visita.' },
+    texto_info: { n: 'Texto, imagen o video', g: 'Contenido', i: 'T', d: 'Bloque sin respuesta para dar instrucciones o mostrar una imagen o un video de YouTube.' }
   };
 
   FG.nuevaPregunta = function (tipo, codigo) {
