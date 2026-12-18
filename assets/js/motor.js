@@ -199,6 +199,23 @@
     if (['opcion_unica', 'lista', 'casillas'].indexOf(q.tipo) >= 0) return q.opciones || [];
     return null; // escalas: vale el número elegido
   };
+  /**
+   * Modo «respuesta correcta»: todas las opciones valen 0 o 1 y al menos una vale 1.
+   * Devuelve los ids correctos, o null si la pregunta usa valores libres.
+   */
+  FG.correctas = function (q) {
+    const p = q.puntaje;
+    if (!p || !p.incluir || ['opcion_unica', 'lista', 'casillas', 'si_no'].indexOf(q.tipo) < 0) return null;
+    const lst = FG.listaValuada(q) || [];
+    const v = p.valores || {};
+    const unos = [];
+    for (let i = 0; i < lst.length; i++) {
+      const x = v[lst[i].id];
+      if (x !== 0 && x !== 1) return null;
+      if (x === 1) unos.push(lst[i].id);
+    }
+    return unos.length ? unos : null;
+  };
   /** [mínimo, máximo] posibles de una pregunta, o null si no tiene valores. */
   FG.rangoPuntaje = function (q, p) {
     const c = q.config || {};
@@ -206,6 +223,7 @@
     if (q.tipo === 'calificacion') return [1, Number(c.max) || 5];
     const vs = (FG.listaValuada(q) || []).map(function (o) { return p.valores && p.valores[o.id]; }).filter(esNum).map(Number);
     if (!vs.length) return null;
+    if (q.tipo === 'casillas' && FG.correctas(q)) return [0, 1]; // acierto o error
     if (q.tipo === 'casillas') {
       return [vs.filter(function (v) { return v < 0; }).reduce(function (a, b) { return a + b; }, 0), vs.filter(function (v) { return v > 0; }).reduce(function (a, b) { return a + b; }, 0)];
     }
@@ -226,10 +244,20 @@
     const celda = fila[qTxt.codigo];
     const txt = celda == null ? '' : String(celda);
     switch (q.tipo) {
-      case 'opcion_unica': case 'lista': return inv(val(idDe(qTxt.opciones, txt)));
+      case 'opcion_unica': case 'lista': {
+        const v = val(idDe(qTxt.opciones, txt));
+        // Con respuesta correcta, «Otro» o cualquier texto que no coincide cuenta como error.
+        return v == null && txt && FG.correctas(q) ? 0 : inv(v);
+      }
       case 'si_no': return inv(val(txt === 'Sí' ? 'si' : txt === 'No' ? 'no' : null));
       case 'casillas': {
         if (!txt) return null;
+        const ok = FG.correctas(q);
+        if (ok) {
+          // Acierto solo si marcó exactamente las correctas (como en un examen).
+          const marcadas = txt.split('; ').map(function (t) { return idDe(qTxt.opciones, t) || ('?' + t); });
+          return marcadas.length === ok.length && ok.every(function (id) { return marcadas.indexOf(id) >= 0; }) ? 1 : 0;
+        }
         const vs = txt.split('; ').map(function (t) { return val(idDe(qTxt.opciones, t)); }).filter(function (v) { return v != null; });
         return vs.length ? inv(vs.reduce(function (a, b) { return a + b; }, 0)) : null;
       }

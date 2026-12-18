@@ -706,7 +706,8 @@
         h('div', { class: 'ec-tipo-ico', title: t.n }, t.i),
         h('div', { class: 'ec-resumen-t' }, h('b', {}, (q.titulo || (q.tipo === 'texto_info' ? 'Bloque de texto' : 'Pregunta sin título')), q.obligatoria ? h('span', { style: { color: '#C62828' } }, ' *') : null),
           h('small', {}, t.n + (q.tipo !== 'texto_info' ? ' · ' + q.codigo : '') + (FG.esImagen(q.imagen) ? ' · con imagen' : ''),
-            puntuacionActiva() && FG.puntua(q) ? h('span', { class: 'pt-marca', title: 'Cuenta para el puntaje' }, 'Puntaje' + (Number(q.puntaje.peso) !== 1 ? ' ×' + q.puntaje.peso : '') + (q.puntaje.dimension ? ' · ' + q.puntaje.dimension : '')) : null),
+            FG.correctas(q) ? h('span', { class: 'pt-marca pt-correcta', title: 'Respuesta correcta' }, '✓ ' + (FG.listaValuada(q) || []).filter(function (o) { return FG.correctas(q).indexOf(o.id) >= 0; }).map(function (o) { return o.texto; }).join(', '))
+            : puntuacionActiva() && FG.puntua(q) ? h('span', { class: 'pt-marca', title: 'Cuenta para el puntaje' }, 'Puntaje' + (Number(q.puntaje.peso) !== 1 ? ' ×' + q.puntaje.peso : '') + (q.puntaje.dimension ? ' · ' + q.puntaje.dimension : '')) : null),
           muestra))));
   }
 
@@ -724,6 +725,45 @@
       'El Apps Script instalado es ' + (ed.servidor ? 'la versión ' + ed.servidor : 'anterior a la 1.1.0') + ' y descarta los valores, pesos y rangos al guardar. ',
       'Pega el Codigo.gs nuevo en Apps Script y publica una nueva versión de la misma implementación (README › «Actualizar el servidor sin cambiar la URL»).');
   }
+  /** Marca o quita la respuesta correcta: 1 para la(s) correcta(s), 0 para las demás. */
+  async function marcarCorrecta(q, id) {
+    const lst = FG.listaValuada(q) || [];
+    const actuales = FG.correctas(q);
+    const p = q.puntaje = q.puntaje || { incluir: false, valores: {}, peso: 1, dimension: '', invertir: false };
+    p.valores = p.valores || {};
+    const libres = !actuales && p.incluir && Object.keys(p.valores).some(function (k) { return p.valores[k] !== 0 && p.valores[k] !== 1; });
+    if (libres) {
+      const ok = await confirmar('¿Usar respuesta correcta?', 'Esta pregunta tiene valores propios. Se reemplazarán: 1 para la respuesta correcta y 0 para las demás.', 'Reemplazar');
+      if (!ok) return;
+    }
+    let nuevas;
+    if (q.tipo === 'casillas') {
+      nuevas = (actuales || []).slice();
+      const k = nuevas.indexOf(id);
+      if (k >= 0) nuevas.splice(k, 1); else nuevas.push(id);
+    } else nuevas = actuales && actuales.length === 1 && actuales[0] === id ? [] : [id];
+    if (!nuevas.length) { p.incluir = false; p.valores = {}; }
+    else {
+      p.incluir = true; p.invertir = false; p.valores = {};
+      lst.forEach(function (o) { p.valores[o.id] = nuevas.indexOf(o.id) >= 0 ? 1 : 0; });
+      const P = ed.def.puntuacion = ed.def.puntuacion || { activo: false, metodo: 'promedio', rangos: [] };
+      if (!P.activo) {
+        const otras = ed.def.secciones.some(function (s) { return s.preguntas.some(function (x) { return x !== q && FG.puntua(x) && !FG.correctas(x); }); });
+        P.activo = true;
+        if (!otras) P.metodo = 'porcentaje';
+        aviso('Se activó la puntuación' + (P.metodo === 'porcentaje' ? ' como porcentaje de aciertos' : '') + '. Los niveles (por ejemplo, Aprobado desde 80 %) se definen en Ajustes › Puntuación.');
+      }
+    }
+    if (servidorSinPuntuacion()) aviso('Falta actualizar el servidor: la respuesta correcta no se guardará hasta que publiques el Codigo.gs nuevo.', true);
+    cambio(); pintarCuerpo();
+  }
+  function botonCorrecta(q, id, texto) {
+    const on = (FG.correctas(q) || []).indexOf(id) >= 0;
+    return h('button', { class: 'op-ok' + (on ? ' on' : ''), type: 'button', 'aria-pressed': String(on),
+      title: on ? 'Respuesta correcta (clic para quitar)' : 'Marcar como respuesta correcta', 'aria-label': (on ? 'Quitar como correcta: ' : 'Marcar como correcta: ') + (texto || 'opción'),
+      onclick: function () { marcarCorrecta(q, id); } }, '✓');
+  }
+
   const RE_NO_APLICA = /^\s*(no aplica|n\/?a|no s[eé]|ns\/?nc|prefiero no (responder|contestar))\s*$/i;
 
   function bloquePuntaje(q) {
@@ -733,7 +773,12 @@
       h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!p.incluir, onchange: function (e) { p.incluir = e.target.checked; cambio(); pintarCuerpo(); } }), 'Cuenta para el puntaje'))];
     if (p.incluir) {
       const lista = FG.listaValuada(q);
-      if (lista) {
+      const ok = FG.correctas(q);
+      if (ok) partes.push(h('p', { class: 'msg-ok', style: { margin: '10px 0 0' } }, '✓ Respuesta correcta: ',
+        h('b', {}, lista.filter(function (o) { return ok.indexOf(o.id) >= 0; }).map(function (o) { return o.texto; }).join(', ')),
+        q.tipo === 'casillas' ? '. Es acierto (1) solo si marca exactamente esas opciones; si no, 0.' : '. Vale 1 si acierta y 0 si no.',
+        q.tipo === 'si_no' ? ' Para cambiarla usa los botones Sí / No de arriba.' : ' Para cambiarla usa el ✓ de las opciones.'));
+      if (lista && !ok) {
         const numerar = function (alReves) {
           const validas = lista.filter(function (o) { return !RE_NO_APLICA.test(o.texto || ''); });
           lista.forEach(function (o) { delete p.valores[o.id]; });
@@ -752,7 +797,7 @@
           h('button', { class: 'lnk', onclick: function () { numerar(true); } }, 'Numerar al revés'),
           h('span', { class: 'ayuda' }, q.tipo === 'casillas' ? 'Se suman los valores de las opciones marcadas. ' : q.tipo === 'cuadricula_unica' ? 'Un valor por columna; la pregunta vale el promedio de sus filas contestadas. ' : '',
             'Deja vacía la opción que no debe contar (por ejemplo «No aplica»): no suma ni baja el promedio.')));
-      } else {
+      } else if (!lista) {
         const rg = FG.rangoPuntaje(q, p);
         partes.push(h('p', { class: 'ayuda' }, 'Vale el número elegido, de ' + rg[0] + ' a ' + rg[1] + '.'));
       }
@@ -808,7 +853,8 @@
       h('div', { class: 'fila pt-acc' },
         h('button', { class: 'lnk', onclick: function () { P.rangos.push({ desde: '', etiqueta: '', color: 'gris' }); cambio(); pintarCuerpo(); } }, '+ Agregar nivel'),
         h('button', { class: 'lnk', onclick: function () { plantilla([{ desde: 4.2, etiqueta: 'Verde', color: 'ok' }, { desde: 3.5, etiqueta: 'Amarillo', color: 'warn' }, { desde: 0, etiqueta: 'Rojo', color: 'bad' }]); } }, 'Semáforo escala 1–5'),
-        h('button', { class: 'lnk', onclick: function () { plantilla([{ desde: 85, etiqueta: 'Verde', color: 'ok' }, { desde: 70, etiqueta: 'Amarillo', color: 'warn' }, { desde: 0, etiqueta: 'Rojo', color: 'bad' }]); } }, 'Semáforo en %'))));
+        h('button', { class: 'lnk', onclick: function () { plantilla([{ desde: 85, etiqueta: 'Verde', color: 'ok' }, { desde: 70, etiqueta: 'Amarillo', color: 'warn' }, { desde: 0, etiqueta: 'Rojo', color: 'bad' }]); } }, 'Semáforo en %'),
+        h('button', { class: 'lnk', onclick: function () { plantilla([{ desde: 80, etiqueta: 'Aprobado', color: 'ok' }, { desde: 0, etiqueta: 'No aprobado', color: 'bad' }]); } }, 'Aprobado desde 80 %'))));
     partes.push(h('p', { class: n ? 'ayuda' : 'msg-aviso', style: { marginBottom: 0 } },
       n ? n + (n === 1 ? ' pregunta cuenta' : ' preguntas cuentan') + ' para el puntaje. ' : 'Todavía ninguna pregunta cuenta para el puntaje. ',
       puntuables ? 'En la pestaña ' : 'Agrega preguntas de opción, lista, sí/no, escala, calificación o cuadrícula de opción única. ',
@@ -884,6 +930,16 @@
           h('label', { class: 'sw' }, h('input', { type: 'checkbox', checked: !!c.soloCamara, onchange: function (e) { c.soloCamara = e.target.checked; cambio(); } }), 'Solo cámara (sin galería)')));
         cuerpo.push(h('p', { class: 'ayuda', style: { marginTop: '8px' } }, 'Las fotos se reducen a 1600 px antes de enviarse para que suban rápido con datos móviles. «Solo cámara» depende del navegador: algunos permiten elegir de la galería de todos modos.'));
         break;
+      case 'si_no': {
+        const ok = FG.correctas(q) || [];
+        cuerpo.push(h('div', { class: 'fila sn-ok' }, h('span', { class: 'etq' }, 'Respuesta correcta'),
+          [['si', 'Sí'], ['no', 'No']].map(function (x) {
+            const on = ok.indexOf(x[0]) >= 0;
+            return h('button', { class: 'btn btn-sec btn-chico' + (on ? ' sn-on' : ''), type: 'button', 'aria-pressed': String(on), onclick: function () { marcarCorrecta(q, x[0]); } }, (on ? '✓ ' : '') + x[1]);
+          }),
+          h('span', { class: 'ayuda' }, 'Opcional, para exámenes. Clic de nuevo para quitarla.')));
+        break;
+      }
       case 'texto_info':
         cuerpo.push(h('div', { class: 'config' }, campoTxt('Video de YouTube (opcional)', c.video, function (v) { c.video = v.trim(); }, 'https://www.youtube.com/watch?v=…')));
         break;
@@ -952,7 +1008,13 @@
   function editorLista(q, clave, marcaTxt, si) {
     const lista = q[clave];
     const pref = clave === 'opciones' ? 'o' : clave === 'filas' ? 'f' : 'c';
-    const nuevoId = function () { let i = lista.length + 1; while (lista.some(function (x) { return x.id === pref + i; })) i++; return pref + i; };
+    const enCorrecta = clave === 'opciones' && !!FG.correctas(q);
+    // En modo respuesta correcta, una opción nueva vale 0 (incorrecta) para no romper la clave.
+    const nuevoId = function () {
+      let i = lista.length + 1; while (lista.some(function (x) { return x.id === pref + i; })) i++;
+      if (enCorrecta) q.puntaje.valores[pref + i] = 0;
+      return pref + i;
+    };
     const nombre = clave === 'opciones' ? 'Opción' : clave === 'filas' ? 'Fila' : 'Columna';
     const cont = h('div', { class: 'ops' });
     lista.forEach(function (o, i) {
@@ -964,8 +1026,9 @@
             if (e.key === 'Enter') { e.preventDefault(); lista.splice(i + 1, 0, { id: nuevoId(), texto: '' }); cambio(); pintarCuerpo('#op-' + q.id + '-' + clave + '-' + (i + 1)); }
           } }),
         clave === 'opciones' && q.config.saltos ? h('select', { class: 'inp', value: o.irA || '', 'aria-label': 'Destino de ' + o.texto, onchange: function (e) { o.irA = e.target.value; cambio(); } }, destinosSeccion(si, true)) : null,
+        clave === 'opciones' ? botonCorrecta(q, o.id, o.texto) : null,
         ico('arriba', 'Subir', function () { mover(lista, i, -1); cambio(); pintarCuerpo(); }, { disabled: i === 0 }),
-        ico('cerrar', 'Quitar', function () { lista.splice(i, 1); cambio(); pintarCuerpo(); }, { disabled: lista.length <= 1 })));
+        ico('cerrar', 'Quitar', function () { lista.splice(i, 1); if (q.puntaje && q.puntaje.valores) delete q.puntaje.valores[o.id]; cambio(); pintarCuerpo(); }, { disabled: lista.length <= 1 })));
     });
     const agregar = h('div', { class: 'op-agregar' },
       h('button', { class: 'lnk', onclick: function () { lista.push({ id: nuevoId(), texto: nombre + ' ' + (lista.length + 1) }); cambio(); pintarCuerpo('#op-' + q.id + '-' + clave + '-' + (lista.length - 1)); } }, '+ Agregar ' + nombre.toLowerCase()),
@@ -987,7 +1050,11 @@
           const base = reemplazar.checked ? [] : q[clave];
           const usados = {}; base.forEach(function (x) { usados[x.id] = true; });
           let n = 1;
-          q[clave] = base.concat(textos.map(function (t) { while (usados[pref + n]) n++; usados[pref + n] = true; return { id: pref + n, texto: t }; }));
+          const nuevas = textos.map(function (t) { while (usados[pref + n]) n++; usados[pref + n] = true; return { id: pref + n, texto: t }; });
+          const habiaCorrecta = clave === 'opciones' && FG.correctas(q);
+          q[clave] = base.concat(nuevas);
+          if (habiaCorrecta && reemplazar.checked) { q.puntaje.incluir = false; q.puntaje.valores = {}; aviso('Se reemplazaron las opciones: marca de nuevo la respuesta correcta con ✓.'); }
+          else if (habiaCorrecta) nuevas.forEach(function (o) { q.puntaje.valores[o.id] = 0; });
           cerrar(); cambio(); pintarCuerpo();
         } }, 'Agregar')]);
   }
@@ -1320,7 +1387,8 @@
     const qClave = pt && pt.porId[q.id] && FG.puntua(pt.porId[q.id]) ? pt.porId[q.id] : null;
     const ptQ = qClave ? promedio(filas.map(function (f) { return pt.mapa.get(f).preguntas[q.id]; })) : null;
     caja.appendChild(h('div', { class: 'n' }, n + (n === 1 ? ' respuesta' : ' respuestas') + ' · ' + (FG.TIPOS[q.tipo] || {}).n + ' · ' + q.codigo,
-      ptQ ? h('span', { class: 'pt-marca' }, 'Puntaje promedio ' + FG.formatoPuntaje(ptQ.v) + (qClave.puntaje.invertir ? ' (invertida)' : '') + (Number(qClave.puntaje.peso) !== 1 ? ' · peso ' + qClave.puntaje.peso : '') + (qClave.puntaje.dimension ? ' · ' + qClave.puntaje.dimension : '')) : null));
+      ptQ && FG.correctas(qClave) ? h('span', { class: 'pt-marca pt-correcta' }, 'Aciertos ' + FG.formatoPuntaje(ptQ.v * 100, 'porcentaje') + ' (' + ptQ.n + ' respuestas)')
+      : ptQ ? h('span', { class: 'pt-marca' }, 'Puntaje promedio ' + FG.formatoPuntaje(ptQ.v) + (qClave.puntaje.invertir ? ' (invertida)' : '') + (Number(qClave.puntaje.peso) !== 1 ? ' · peso ' + qClave.puntaje.peso : '') + (qClave.puntaje.dimension ? ' · ' + qClave.puntaje.dimension : '')) : null));
     if (!n) { caja.appendChild(h('p', { class: 'ayuda' }, 'Sin respuestas todavía.')); return caja; }
 
     const contar = function (textos, separar) {
@@ -1342,6 +1410,13 @@
         const textos = q.tipo === 'si_no' ? ['Sí', 'No'] : q.opciones.map(function (o) { return o.texto; });
         if (q.config.otro) textos.push('Otro');
         const r = contar(textos, q.tipo === 'casillas');
+        // Resalta la respuesta correcta con su texto publicado (lo que quedó guardado en la hoja).
+        const ok = qClave && FG.correctas(qClave);
+        if (ok) {
+          const publicadas = q.tipo === 'si_no' ? [{ id: 'si', texto: 'Sí' }, { id: 'no', texto: 'No' }] : q.opciones;
+          const textosOk = ok.map(function (id) { const o = publicadas.find(function (x) { return x.id === id; }); return o ? o.texto : null; }).filter(Boolean);
+          r.items.forEach(function (x) { if (textosOk.indexOf(x.t) >= 0) { x.c = 'ok'; x.t = '✓ ' + x.t; } });
+        }
         caja.appendChild(barras(r.items, n, q.tipo === 'casillas' ? 'Porcentaje sobre ' + n + ' personas; cada quien pudo elegir varias opciones.' : null));
         if (r.otros.length) caja.appendChild(h('details', { style: { marginTop: '10px' } }, h('summary', { class: 'lnk' }, 'Ver respuestas «Otro» (' + r.otros.length + ')'),
           h('div', { class: 'textos', style: { marginTop: '8px' } }, r.otros.slice(0, 100).map(function (t) { return h('div', {}, t || '(vacío)'); }))));

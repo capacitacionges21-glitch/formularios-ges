@@ -402,3 +402,12 @@ input[type=range] { width: 100%; accent-color: var(--azul); }
   .rango > .ico { grid-column: 3; }
   .rango > .inp, .rango > select { grid-column: 2 / 4; }
 }
+
+/* ---------- Respuesta correcta ---------- */
+.op-ok { width: 30px; height: 30px; flex: none; border-radius: 50%; border: 1.5px solid var(--linea); background: #FFF; color: #B5B8C5; font-size: 15px; font-weight: 700; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background .15s, border-color .15s, color .15s; }
+.op-ok:hover { border-color: #2E7D32; color: #2E7D32; }
+.op-ok.on { background: #2E7D32; border-color: #2E7D32; color: #FFF; }
+.op-ok:focus-visible { outline: 2px solid var(--oro-osc); outline-offset: 2px; }
+.sn-ok { gap: 10px; margin-top: 12px; align-items: center; }
+.btn.sn-on { background: #2E7D32; border-color: #2E7D32; color: #FFF; }
+.pt-marca.pt-correcta { color: var(--ok-t); background: var(--ok); }

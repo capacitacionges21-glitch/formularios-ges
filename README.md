@@ -133,6 +133,13 @@ Si `API_URL` está vacía, todo funciona en el navegador sin servidor: cualquier
 - **Excel:** agrega columnas de puntaje y una hoja *Puntuación* con el resumen y la clave usada.
 - **En el layout:** columnas `Valores` (`1 | 2 | 3 | 4 | 5 | -`), `Peso`, `Dimensión` e `Invertir`, y en la hoja *Formulario* los campos `Puntuación`, `Método de puntuación` y `Niveles de puntuación` (`4.2 = Verde | 3.5 = Amarillo | 0 = Rojo`).
 
+**Respuesta correcta (exámenes):** en opción única, lista y casillas, cada opción tiene un botón ✓; en Sí/No hay botones «Sí» y «No».
+- Marcar la correcta da 1 a esa opción y 0 a las demás. Si la puntuación estaba apagada, la activa como porcentaje de aciertos.
+- «Otro», «No lo sé» o cualquier opción sin ✓ cuentan como error.
+- En casillas, es acierto solo si se marcan exactamente las correctas, como en Google Forms.
+- En Respuestas se ve el % de aciertos por pregunta y la opción correcta en verde. En *Ajustes › Puntuación* hay un nivel listo «Aprobado desde 80 %».
+- Quien responde no ve si acertó.
+
 La clave nunca se envía a quien responde: el servidor la quita de la versión pública. La hoja de Google guarda solo las respuestas, y el puntaje se calcula en el panel con la clave vigente. Por eso un cambio de valores se aplica también a las respuestas ya recibidas, sin publicar de nuevo.
 
 Si el servidor instalado es anterior a la 1.1.0, descarta los valores al guardar y el panel lo advierte. Para corregirlo, actualiza el servidor (sección «Actualizar el servidor sin cambiar la URL»).
