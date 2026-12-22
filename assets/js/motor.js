@@ -188,7 +188,7 @@
   FG.puntua = function (q) { return FG.PUNTUABLES.indexOf(q.tipo) >= 0 && q.puntaje && q.puntaje.incluir ? q.puntaje : null; };
   FG.sinClave = function (def) {
     const d = JSON.parse(JSON.stringify(def));
-    delete d.puntuacion;
+    delete d.puntuacion; delete d.indicadores;
     (d.secciones || []).forEach(function (s) { (s.preguntas || []).forEach(function (q) { delete q.puntaje; }); });
     return d;
   };

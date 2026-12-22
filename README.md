@@ -148,6 +148,15 @@ La clave nunca se envía a quien responde: el servidor la quita de la versión p
 
 Si el servidor instalado es anterior a la 1.1.0, descarta los valores al guardar y el panel lo advierte. Para corregirlo, actualiza el servidor (sección «Actualizar el servidor sin cambiar la URL»).
 
+**Indicadores por área (desde 1.1.0, con servidor 1.2.0):** en *Ajustes › Indicadores por área* se activa un tablero que compara áreas; aparece en *Respuestas*.
+- Cada pregunta se asigna a un indicador. Al activarlo, el panel propone la asignación por tipo, texto y código; hay que revisarla.
+- El área sale de la sección (cada sección evalúa un área) o de una pregunta donde la persona la elige.
+- **Índice de servicio:** promedio de los reactivos entre 5 (5 = 100 %). Cada persona pesa igual y «No aplica» no cuenta.
+- **Confianza:** % de 9 y 10 menos % de 0 a 6. **A la primera:** % de la opción elegida. **Horas en riesgo:** suma.
+- **Cruce con otra encuesta:** une ambas por el nombre del área, sin distinguir mayúsculas ni acentos. **Brecha** = cómo se califica el área − cómo la califican; más de 1 punto es punto ciego. **Matriz de causa raíz** = Sistema y Compromiso con corte en 3.5.
+- **Mínimo de respuestas (5):** oculta áreas solo en el tablero y en la hoja *Indicadores* del Excel, no en el Resumen ni en los datos.
+- Se calcula en el panel, también con respuestas ya recibidas, y no se envía a quien responde.
+
 **Seguridad:** contraseñas con sal y hash SHA-256 iterado, nunca en texto; bloqueo de 15 minutos tras 5 intentos fallidos; sesiones de 6 horas; roles Administrador, Editor y Consulta; bitácora de acciones; validación de todas las respuestas en el servidor (tipos, opciones, rangos, tamaño y extensión de archivos); textos que empiezan con `=`, `+`, `-` o `@` se guardan como texto para evitar fórmulas inyectadas; campo trampa contra robots; protección contra envíos duplicados.
 
 ---

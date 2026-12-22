@@ -1,6 +1,6 @@
 /**
  * FORMULARIOS GES — Servidor (Google Apps Script)
- * Versión 1.1.0 · Etapa 1 (tipo Google Forms) + personalización + puntuación (ponderaciones)
+ * Versión 1.2.0 · Etapa 1 (tipo Google Forms) + personalización + puntuación + indicadores por área
  * Si ya lo tenías instalado: pega este archivo encima y usa Implementar › Administrar implementaciones ›
  * editar › Versión: Nueva versión. La URL no cambia y no hay que volver a ejecutar «instalar».
  *
@@ -17,7 +17,7 @@
 
 const APP = {
   nombre: 'Formularios GES',
-  version: '1.1.0',
+  version: '1.2.0',
   sesionSeg: 21600,          // 6 horas (máximo que permite CacheService)
   maxIntentos: 5,            // intentos fallidos de acceso antes de bloquear
   bloqueoSeg: 900,           // 15 minutos de bloqueo
@@ -792,7 +792,8 @@ function limpiarDefinicion_(def) {
   if (!secciones.length) throw new ErrorApp('El formulario necesita al menos una sección.');
   return {
     id: def.id, titulo: texto_(def.titulo, 150) || 'Formulario sin título', descripcion: texto_(def.descripcion, 5000),
-    tema: tema, ajustes: ajustes, secciones: secciones, puntuacion: limpiarPuntuacion_(def.puntuacion)
+    tema: tema, ajustes: ajustes, secciones: secciones, puntuacion: limpiarPuntuacion_(def.puntuacion),
+    indicadores: limpiarIndicadores_(def.indicadores)
   };
 }
 
@@ -823,10 +824,39 @@ function limpiarPuntuacion_(p) {
   return { activo: !!p.activo, metodo: ['promedio', 'suma', 'porcentaje'].indexOf(p.metodo) >= 0 ? p.metodo : 'promedio', rangos: rangos };
 }
 
-/** Copia del formulario sin valores, pesos ni rangos: es lo único que recibe quien responde. */
+/* ---------- Indicadores por área: igual que la puntuación, solo los ve el panel ---------- */
+const INDICADORES = ['indice', 'confianza', 'primera', 'horas', 'percepcion', 'sistema', 'compromiso', 'disposicion', 'conoce', 'apoyo', 'ninguno'];
+
+function limpiarIndicadores_(p) {
+  if (!p || typeof p !== 'object') return undefined;
+  const idOk = function (k) { return /^[A-Za-z0-9_-]{1,40}$/.test(String(k)); };
+  const ids = function (l) { return (Array.isArray(l) ? l : []).map(String).filter(idOk).slice(0, 100); };
+  const preguntas = {}, areas = {};
+  Object.keys(p.preguntas && typeof p.preguntas === 'object' ? p.preguntas : {}).slice(0, 1000).forEach(function (k) {
+    const c = p.preguntas[k];
+    if (!idOk(k) || !c || INDICADORES.indexOf(c.tipo) < 0) return;
+    const o = { tipo: c.tipo };
+    if (c.inv) o.inv = true;
+    if (ids(c.opciones).length) o.opciones = ids(c.opciones);
+    if (ids(c.filasInv).length) o.filasInv = ids(c.filasInv);
+    preguntas[k] = o;
+  });
+  Object.keys(p.areas && typeof p.areas === 'object' ? p.areas : {}).slice(0, 100).forEach(function (k) {
+    const n = texto_(p.areas[k], 80);
+    if (idOk(k) && n) areas[k] = n;
+  });
+  const minimo = Math.floor(Number(p.minimo));
+  return {
+    activo: !!p.activo, modo: p.modo === 'pregunta' ? 'pregunta' : 'seccion', pregunta: idOk(p.pregunta || '') ? String(p.pregunta) : '',
+    otra: /^f[a-f0-9]{11}$/.test(String(p.otra || '')) ? String(p.otra) : '',
+    minimo: minimo >= 1 && minimo <= 100 ? minimo : 5, areas: areas, preguntas: preguntas
+  };
+}
+
+/** Copia del formulario sin valores, pesos, rangos ni indicadores: es lo único que recibe quien responde. */
 function sinClave_(def) {
   const d = JSON.parse(JSON.stringify(def));
-  delete d.puntuacion;
+  delete d.puntuacion; delete d.indicadores;
   (d.secciones || []).forEach(function (s) { (s.preguntas || []).forEach(function (q) { delete q.puntaje; }); });
   return d;
 }

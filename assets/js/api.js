@@ -82,7 +82,7 @@
       }
       case 'formulario.obtener': {
         const f = fila(d.id); const doc = leer('def_' + d.id);
-        return { resumen: f, def: doc.borrador, servidor: '1.1.0', publicado: doc.publicado ? { version: doc.publicado.version } : null, hojaUrl: null, carpetaUrl: null };
+        return { resumen: f, def: doc.borrador, servidor: '1.2.0', publicado: doc.publicado ? { version: doc.publicado.version } : null, hojaUrl: null, carpetaUrl: null };
       }
       case 'formulario.guardar': {
         const f = fila(d.id); const doc = leer('def_' + d.id);

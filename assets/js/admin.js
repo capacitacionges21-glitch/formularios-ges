@@ -766,7 +766,8 @@
     n.preguntas = [];
     d.secciones.splice(si + 1, 0, n);
     // Cada pregunta copiada lleva id y columna propios: sus respuestas no se mezclan con las originales.
-    preguntas.forEach(function (q) { q.id = FG.uid('q'); q.codigo = siguienteCodigo(); n.preguntas.push(q); });
+    const asignadas = (d.indicadores || {}).preguntas || {};
+    preguntas.forEach(function (q) { const antes = asignadas[q.id]; q.id = FG.uid('q'); if (antes) asignadas[q.id] = clonar(antes); q.codigo = siguienteCodigo(); n.preguntas.push(q); });
     ed.sel = null;
     cambio(); pintarCuerpo(); irASeccion(n);
     aviso('Sección copiada con ' + preguntas.length + (preguntas.length === 1 ? ' pregunta.' : ' preguntas.'));
@@ -1068,6 +1069,120 @@
       puntuables ? h('button', { class: 'lnk', onclick: function () { location.hash = '#/f/' + ed.id + '/preguntas'; } }, 'Preguntas') : null,
       puntuables ? ' abre cada una y activa «Cuenta para el puntaje» para darle valores, peso y dimensión.' : null));
     return h('div', { class: 'caja' }, partes);
+  }
+
+  /* ---------- Indicadores por área: configuración ---------- */
+  function servidorSinIndicadores() { return !FG.DEMO && compararVersion(ed && ed.servidor, '1.2.0') < 0; }
+  function avisoServidorIndicadores() {
+    return h('div', { class: 'msg-aviso' }, h('b', {}, 'Falta actualizar el servidor. '),
+      'El Apps Script instalado es ' + (ed.servidor ? 'la versión ' + ed.servidor : 'anterior a la 1.1.0') + ' y descarta esta configuración al guardar. ',
+      'Pega el Codigo.gs nuevo (1.2.0) en Apps Script y publica una nueva versión de la misma implementación.');
+  }
+  function indicadoresDe(d) {
+    const I = d.indicadores = d.indicadores || { activo: false, modo: 'seccion', pregunta: '', otra: '', minimo: 5, areas: {}, preguntas: {} };
+    I.preguntas = I.preguntas || {}; I.areas = I.areas || {};
+    return I;
+  }
+  /** Tipos de indicador que admite una pregunta. */
+  function indicadoresPara(q) { return Object.keys(FG.INDICADORES).filter(function (k) { return FG.INDICADORES[k].tipos.indexOf(q.tipo) >= 0; }); }
+
+  function cajaIndicadores() {
+    const d = ed.def, I = indicadoresDe(d);
+    const redibujar = function () { cambio(); pintarCuerpo(); };
+    const detectar = function (todo) {
+      const s = FG.sugerirIndicadores(d); let n = 0;
+      if (todo) { I.modo = s.modo; I.pregunta = s.pregunta; I.preguntas = {}; }
+      Object.keys(s.preguntas).forEach(function (id) { if (!I.preguntas[id]) { I.preguntas[id] = s.preguntas[id]; n++; } });
+      return n;
+    };
+    const partes = [h('h2', {}, 'Indicadores por área'),
+      h('p', { class: 'ayuda', style: { marginBottom: '12px' } }, 'Arma un tablero que compara áreas: índice de servicio, confianza, horas en riesgo, brecha de percepción y matriz de causa raíz. Es independiente de la puntuación, no se envía a quien responde y no necesita publicarse.')];
+    if (servidorSinIndicadores()) partes.push(avisoServidorIndicadores());
+    partes.push(h('div', { style: { marginBottom: '14px' } }, h('label', { class: 'sw' },
+      h('input', { type: 'checkbox', checked: !!I.activo, onchange: function (e) {
+        I.activo = e.target.checked;
+        if (I.activo && !Object.keys(I.preguntas).length) { const n = detectar(true); aviso(n ? 'Se asignaron ' + n + ' preguntas de forma automática. Revísalas antes de usar el tablero.' : 'No se reconoció ninguna pregunta. Asígnalas a mano.', !n); }
+        redibujar();
+      } }), 'Mostrar el tablero en Respuestas')));
+    if (!I.activo) return h('div', { class: 'caja' }, partes);
+
+    // De dónde sale el área
+    const todas = []; d.secciones.forEach(function (s) { s.preguntas.forEach(function (q) { todas.push(q); }); });
+    const deArea = todas.filter(function (q) { return ['opcion_unica', 'lista', 'texto_corto'].indexOf(q.tipo) >= 0; });
+    const idM = FG.uid('c'), idP = FG.uid('c'), idN = FG.uid('c'), idO = FG.uid('c');
+    const selOtra = h('select', { class: 'inp', id: idO, onchange: function (e) { I.otra = e.target.value; ed.otra = null; cambio(); } }, h('option', { value: '' }, 'Ninguna'));
+    const llenarOtra = function () {
+      (ed.listaForms || []).filter(function (f) { return f.id !== ed.id; }).forEach(function (f) { selOtra.appendChild(h('option', { value: f.id }, f.titulo)); });
+      if (I.otra && !(ed.listaForms || []).some(function (f) { return f.id === I.otra; })) selOtra.appendChild(h('option', { value: I.otra }, 'Formulario no disponible (' + I.otra + ')'));
+      selOtra.value = I.otra || '';
+    };
+    if (ed.listaForms) llenarOtra();
+    else llamar('formularios.listar', {}).then(function (l) { ed.listaForms = l; llenarOtra(); }).catch(function (e) { aviso(e.message, true); });
+    partes.push(h('div', { class: 'fila', style: { alignItems: 'flex-start' } },
+      h('div', { class: 'campo' }, h('label', { for: idM }, 'Cómo se sabe el área'),
+        h('select', { class: 'inp', id: idM, value: I.modo, onchange: function (e) { I.modo = e.target.value; redibujar(); } },
+          h('option', { value: 'seccion' }, 'Cada sección evalúa un área'), h('option', { value: 'pregunta' }, 'La persona elige el área en una pregunta'))),
+      I.modo === 'pregunta' ? h('div', { class: 'campo' }, h('label', { for: idP }, 'Pregunta con el área'),
+        h('select', { class: 'inp', id: idP, value: I.pregunta || '', onchange: function (e) { I.pregunta = e.target.value; redibujar(); } },
+          h('option', { value: '' }, 'Elige la pregunta'), deArea.map(function (q) { return h('option', { value: q.id }, q.codigo + ' · ' + (q.titulo || 'Sin título').slice(0, 70)); }))) : null,
+      h('div', { class: 'campo', style: { flex: '0 1 170px' } }, h('label', { for: idN }, 'Mínimo de respuestas'),
+        h('input', { class: 'inp', id: idN, type: 'number', min: 1, max: 100, value: I.minimo || 5, onchange: function (e) { I.minimo = Math.max(1, Math.min(100, Math.floor(Number(e.target.value)) || 5)); e.target.value = I.minimo; cambio(); } }))),
+      h('p', { class: 'ayuda', style: { margin: '0 0 12px' } }, 'Un área con menos respuestas que el mínimo aparece en el tablero sin sus resultados.'),
+      h('div', { class: 'campo' }, h('label', { for: idO }, 'Cruzar con otra encuesta (opcional)'), selOtra,
+        h('span', { class: 'ayuda' }, 'Une ambas por el nombre del área, que debe ser el mismo. La otra encuesta también necesita su tablero activado. Con esto salen la brecha y la matriz.')));
+    if (I.modo === 'pregunta' && !todas.some(function (q) { return q.id === I.pregunta; })) partes.push(h('div', { class: 'msg-aviso' }, 'Elige la pregunta donde la persona indica el área; sin ella no se puede agrupar.'));
+
+    // Asignación, por sección
+    ed.indAbiertas = ed.indAbiertas || {};
+    let asignadas = 0;
+    const grupos = d.secciones.map(function (s, si) {
+      const qs = s.preguntas.filter(function (q) { return indicadoresPara(q).length; });
+      if (!qs.length) return null;
+      const activas = qs.filter(function (q) { const c = I.preguntas[q.id]; return c && c.tipo !== 'ninguno' && FG.INDICADORES[c.tipo]; });
+      asignadas += activas.length;
+      const conArea = I.modo === 'seccion' && activas.some(function (q) { return ['conoce', 'apoyo'].indexOf(I.preguntas[q.id].tipo) < 0; });
+      return h('details', { class: 'ind-sec', open: !!ed.indAbiertas[s.id], ontoggle: function (e) { ed.indAbiertas[s.id] = e.target.open; } },
+        h('summary', {}, h('b', {}, (si + 1) + '. ' + FG.nombreSeccion(d, si)), h('small', {}, activas.length + ' de ' + qs.length + ' asignadas')),
+        conArea ? h('label', { class: 'ind-area' }, 'Área que evalúa', h('input', { class: 'inp', value: I.areas[s.id] || '', maxlength: 80, placeholder: FG.nombreSeccion(d, si), 'aria-label': 'Área que evalúa la sección ' + (si + 1),
+          oninput: function (e) { const v = e.target.value.trim(); if (v) I.areas[s.id] = v; else delete I.areas[s.id]; cambio(); } })) : null,
+        qs.map(function (q) { return filaIndicador(q, I, redibujar); }));
+    });
+    partes.push(h('div', { class: 'fila', style: { justifyContent: 'space-between', margin: '6px 0 8px' } }, h('span', { class: 'etq' }, 'Qué mide cada pregunta · ' + asignadas + ' asignadas'),
+      h('span', { class: 'fila', style: { gap: '16px' } },
+        h('button', { class: 'lnk', onclick: function () { const n = detectar(false); aviso(n ? 'Se asignaron ' + n + ' preguntas más. Revísalas.' : 'No hay preguntas nuevas que reconocer.'); redibujar(); } }, 'Detectar las que faltan'),
+        h('button', { class: 'lnk', onclick: async function () {
+          if (!await confirmar('¿Detectar todo de nuevo?', 'Se reemplaza la asignación actual de todas las preguntas.', 'Detectar de nuevo')) return;
+          const n = detectar(true); aviso(n + ' preguntas asignadas. Revísalas.'); redibujar();
+        } }, 'Detectar todo de nuevo'))), grupos);
+    partes.push(h('p', { class: 'ayuda', style: { margin: '12px 0 0' } }, 'La detección se guía por el tipo, el texto y el código de cada pregunta y puede equivocarse. '),
+      h('p', { class: 'ayuda', style: { marginBottom: 0 } }, h('button', { class: 'lnk', onclick: function () { ed.vistaResp = 'indicadores'; location.hash = '#/f/' + ed.id + '/respuestas'; } }, 'Ver el tablero')));
+    return h('div', { class: 'caja' }, partes);
+  }
+
+  function filaIndicador(q, I, redibujar) {
+    const c = I.preguntas[q.id], T = c && FG.INDICADORES[c.tipo];
+    const grupos = {}; indicadoresPara(q).forEach(function (k) { const g = FG.INDICADORES[k].g; (grupos[g] = grupos[g] || []).push(k); });
+    const sel = h('select', { class: 'inp', value: T ? c.tipo : 'ninguno', 'aria-label': 'Indicador de ' + (q.titulo || q.codigo), onchange: function (e) {
+      I.preguntas[q.id] = { tipo: e.target.value }; redibujar();
+    } }, h('option', { value: 'ninguno' }, '— Ninguno —'), Object.keys(grupos).map(function (g) { return h('optgroup', { label: g }, grupos[g].map(function (k) { return h('option', { value: k }, FG.INDICADORES[k].n); })); }));
+    let extra = null;
+    if (T && T.forma === 'opcion') {
+      const lista = q.tipo === 'si_no' ? [{ id: 'si', texto: 'Sí' }, { id: 'no', texto: 'No' }] : q.opciones;
+      extra = h('label', { class: 'ind-extra' }, 'Opción que cuenta', h('select', { class: 'inp', value: (c.opciones || [])[0] || '', onchange: function (e) { c.opciones = e.target.value ? [e.target.value] : []; redibujar(); } },
+        h('option', { value: '' }, 'Elige una opción'), lista.map(function (o) { return h('option', { value: o.id }, o.texto); })));
+      if (!(c.opciones || []).some(function (id) { return lista.some(function (o) { return o.id === id; }); })) extra.classList.add('ind-falta');
+    } else if (T && T.forma === 'escala') {
+      const ops = ['escala_lineal', 'calificacion'].indexOf(q.tipo) >= 0 ? null : FG.opcionesEscala(q);
+      const mejor = ops ? (ops.length ? (c.inv ? ops[0] : ops[ops.length - 1]).texto : '') : (c.inv ? 'el número más bajo' : 'el número más alto');
+      extra = h('div', { class: 'ind-extra' },
+        h('span', {}, 'Mejor respuesta: ', h('b', {}, mejor || '—')),
+        h('button', { class: 'lnk', onclick: function () { if (c.inv) delete c.inv; else c.inv = true; redibujar(); } }, 'Invertir'),
+        q.tipo === 'cuadricula_unica' ? h('details', { class: 'ind-inv' }, h('summary', {}, 'Reactivos invertidos' + ((c.filasInv || []).length ? ' (' + c.filasInv.length + ')' : '')),
+          h('span', { class: 'ayuda' }, 'Marca los redactados en negativo.'),
+          q.filas.map(function (f) { return h('label', {}, h('input', { type: 'checkbox', checked: (c.filasInv || []).indexOf(f.id) >= 0, onchange: function (e) {
+            c.filasInv = (c.filasInv || []).filter(function (x) { return x !== f.id; }); if (e.target.checked) c.filasInv.push(f.id); cambio(); } }), f.texto); })) : null);
+    }
+    return h('div', { class: 'ind-fila' + (T ? ' on' : '') }, h('div', { class: 'ind-q' }, h('small', {}, q.codigo), h('span', {}, q.titulo || 'Sin título')), sel, extra);
   }
 
   function editorPregunta(s, si, q, qi) {
@@ -1393,7 +1508,8 @@
         h('div', { class: 'campo' }, h('label', { for: 'mc' }, 'Mensaje cuando está cerrado'),
           h('input', { class: 'inp', id: 'mc', value: a.mensajeCerrado, placeholder: 'Este formulario ya no acepta respuestas.', maxlength: 500, oninput: function (e) { a.mensajeCerrado = e.target.value; cambio(); } }))),
       cajaPuntuacion(),
-      h('p', { class: 'ayuda' }, 'Los ajustes, igual que las preguntas y el diseño, se aplican al enlace cuando pulsas «Publicar cambios». La puntuación es la excepción: no necesita publicarse.'));
+      cajaIndicadores(),
+      h('p', { class: 'ayuda' }, 'Los ajustes, igual que las preguntas y el diseño, se aplican al enlace cuando pulsas «Publicar cambios». La puntuación y los indicadores son la excepción: no necesitan publicarse.'));
   }
 
   /* ---------- pestaña Compartir ---------- */
@@ -1476,7 +1592,7 @@
       if (!ed.resp || forzar) {
         try { ed.resp = await llamar('respuestas.obtener', { id: ed.id }); }
         catch (e) { cont.replaceChildren(h('div', { class: 'msg-error' }, e.message)); return; }
-        ed.resumen.respuestas = ed.resp.filas.length;
+        ed.resumen.respuestas = ed.resp.filas.length; ed.otra = null;
       }
       pintarResultados(cont, cargar);
     };
@@ -1490,7 +1606,8 @@
     const filas = R.filas.map(function (r) { const o = {}; R.columnas.forEach(function (c, i) { o[c] = r[i]; }); return o; }).reverse();
     const total = filas.length;
     const ultima = total ? filas[0]['Marca temporal'] : null;
-    const vista = ed.vistaResp || 'resumen';
+    const conInd = FG.tieneIndicadores(ed.def);
+    const vista = ed.vistaResp === 'indicadores' && !conInd ? 'resumen' : ed.vistaResp || 'resumen';
     const cuerpo = h('div', {});
     // Puntuación: la clave sale del borrador (ed.def); los textos guardados, de la versión publicada (def).
     const pt = FG.tienePuntuacion(ed.def) ? { mapa: new Map(), porId: {} } : null;
@@ -1513,6 +1630,7 @@
         h('div', { class: 'kpi' }, h('b', {}, String(FG.columnasDe(def).length)), h('span', {}, 'Columnas de datos'))),
       total ? h('div', { class: 'pests', style: { padding: 0, marginBottom: '14px', borderBottom: '1px solid #CACACA' } },
         h('button', { class: 'pest' + (vista === 'resumen' ? ' on' : ''), onclick: function () { ed.vistaResp = 'resumen'; pintarResultados(cont, recargar); } }, 'Resumen'),
+        conInd ? h('button', { class: 'pest' + (vista === 'indicadores' ? ' on' : ''), onclick: function () { ed.vistaResp = 'indicadores'; pintarResultados(cont, recargar); } }, 'Indicadores por área') : null,
         h('button', { class: 'pest' + (vista === 'tabla' ? ' on' : ''), onclick: function () { ed.vistaResp = 'tabla'; pintarResultados(cont, recargar); } }, 'Respuesta por respuesta')) : null,
       cuerpo);
 
@@ -1520,9 +1638,157 @@
       cuerpo.appendChild(h('div', { class: 'caja vacio' }, h('h2', {}, 'Aún no hay respuestas'), h('p', {}, ed.resumen.version ? 'Comparte el enlace o el QR desde la pestaña Compartir.' : 'Publica el formulario y comparte el enlace.')));
       return;
     }
+    if (vista === 'indicadores') { pintarTablero(cuerpo, def, filas); return; }
     if (vista === 'tabla') { cuerpo.appendChild(tablaRespuestas(def, R, filas, pt)); return; }
     if (pt) cuerpo.appendChild(resumenPuntaje(filas, pt));
     def.secciones.forEach(function (s) { s.preguntas.forEach(function (q) { if (q.tipo !== 'texto_info') cuerpo.appendChild(resumenResultado(q, filas, pt)); }); });
+  }
+
+  /* ---------- Indicadores por área: tablero ---------- */
+  const aFilas = function (R) { return R.filas.map(function (r) { const o = {}; R.columnas.forEach(function (c, i) { o[c] = r[i]; }); return o; }); };
+  /** Carga la otra encuesta (una vez por visita). Devuelve null si no hay, o { error } si no se puede usar. */
+  async function cargarOtraEncuesta(forzar) {
+    const id = (ed.def.indicadores || {}).otra;
+    if (!id) return null;
+    if (ed.otra && ed.otra.id === id && !forzar) return ed.otra;
+    try {
+      const r = await Promise.all([FG.api('formulario.obtener', { id: id }, ses && ses.token), FG.api('respuestas.obtener', { id: id }, ses && ses.token)]);
+      const def = normalizar(r[0].def);
+      ed.otra = { id: id, titulo: def.titulo };
+      if (!FG.tieneIndicadores(def)) ed.otra.error = '«' + def.titulo + '» todavía no tiene activado su tablero de indicadores. Actívalo en sus Ajustes para poder cruzarla.';
+      else ed.otra.res = FG.indicadores(def, aFilas(r[1]), normalizar(clonar(r[1].def)));
+    } catch (e) { if (e.codigo === 'SESION') throw e; return { id: id, error: 'No se pudo abrir la otra encuesta: ' + e.message }; }
+    return ed.otra;
+  }
+  const fInd = {
+    dec: function (v) { return v == null ? '—' : v.toLocaleString('es-MX', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); },
+    pct: function (v) { return v == null ? '—' : Math.round(v).toLocaleString('es-MX') + ' %'; },
+    signo: function (v, d) { if (v != null && Math.abs(v) < 0.5 / Math.pow(10, d || 0)) v = 0; return v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toLocaleString('es-MX', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }); },
+    num: function (v) { return v == null ? '—' : v.toLocaleString('es-MX', { maximumFractionDigits: 1 }); }
+  };
+  function columnasIndicadores(T) {
+    const t = T.tipos;
+    return [
+      t.indice && { k: 'indicePct', n: 'Índice de servicio', f: fInd.pct, barra: true },
+      t.confianza && { k: 'confianza', n: 'Confianza', f: function (v) { return fInd.signo(v); } },
+      t.primera && { k: 'primera', n: 'A la primera', f: fInd.pct },
+      t.horas && { k: 'horas', n: 'Horas en riesgo', f: fInd.num, desc: true, clave: true },
+      t.percepcion && { k: 'percepcion', n: 'Cómo se califica (1\u2060–\u20605)', f: fInd.dec },
+      t.percepcion && t.indice && { k: 'indice', n: 'Cómo la califican (1\u2060–\u20605)', f: fInd.dec },
+      t.percepcion && t.indice && { k: 'brecha', n: 'Brecha', f: function (v) { return fInd.signo(v, 1); }, desc: true },
+      t.sistema && { k: 'sistema', n: 'Sistema (1\u2060–\u20605)', f: fInd.dec },
+      t.compromiso && { k: 'compromiso', n: 'Compromiso (1\u2060–\u20605)', f: fInd.dec },
+      t.disposicion && { k: 'disposicion', n: 'Disposición', f: fInd.pct }
+    ].filter(Boolean);
+  }
+  function tableroDe(def, filas, otra) {
+    return FG.tableroIndicadores(FG.indicadores(ed.def, filas, def), otra && otra.res ? otra.res : null, ed.def.indicadores.minimo || 5);
+  }
+
+  function pintarTablero(cuerpo, def, filas) {
+    cuerpo.replaceChildren(h('div', { class: 'cargando' }, 'Calculando indicadores…'));
+    cargarOtraEncuesta().then(function (otra) { if (cuerpo.isConnected) cuerpo.replaceChildren(tablero(def, filas, otra)); })
+      .catch(function (e) { cuerpo.replaceChildren(h('div', { class: 'msg-error' }, e.message)); });
+  }
+
+  function tablero(def, filas, otra) {
+    const T = tableroDe(def, filas, otra), cols = columnasIndicadores(T);
+    const nomA = ed.def.titulo, nomB = otra && otra.titulo;
+    const caja = h('div', {});
+    const irAjustes = puede('editor') ? h('button', { class: 'lnk', onclick: function () { location.hash = '#/f/' + ed.id + '/ajustes'; } }, 'Ajustes › Indicadores por área') : 'Ajustes › Indicadores por área';
+    if (servidorSinIndicadores()) caja.appendChild(avisoServidorIndicadores());
+    if (otra && otra.error) caja.appendChild(h('div', { class: 'msg-aviso' }, otra.error));
+    if (!cols.length && !T.tipos.conoce && !T.tipos.apoyo) { caja.appendChild(h('div', { class: 'caja vacio' }, h('h2', {}, 'Falta asignar preguntas'), h('p', {}, 'Indica qué mide cada pregunta en ', irAjustes, '.'))); return caja; }
+
+    // Resumen general
+    const fuentes = [T.a].concat(T.b ? [T.b] : []);
+    const kpi = function (v, t, nota) { return h('div', { class: 'kpi' }, h('b', {}, v), h('span', {}, t), nota ? h('small', { class: 'ayuda' }, nota) : null); };
+    const kpis = [];
+    const ext = fuentes.find(function (f) { return f.tipos.indice || f.tipos.confianza || f.tipos.primera || f.tipos.horas; });
+    if (ext) {
+      if (ext.tipos.horas) kpis.push(kpi(fInd.num(ext.total.horas), 'Horas de venta en riesgo', 'Suma de lo reportado'));
+      if (ext.tipos.indice) kpis.push(kpi(fInd.pct(ext.total.indicePct), 'Índice de servicio', ext.total.n + ' evaluaciones'));
+      if (ext.tipos.confianza) kpis.push(kpi(fInd.signo(ext.total.confianza), 'Confianza', 'De −100 a 100'));
+      if (ext.tipos.primera) kpis.push(kpi(fInd.pct(ext.total.primera), 'Resuelto a la primera'));
+    }
+    fuentes.forEach(function (f, i) {
+      const quien = T.cruzado ? (i ? nomB : nomA) : '';
+      ['conoce', 'apoyo'].forEach(function (k) { if (f.tipos[k]) kpis.push(kpi(fInd.pct(f.general[k].v), k === 'conoce' ? 'Sabe qué es' : 'Elige «apoyo»', (quien ? quien + ' · ' : '') + f.general[k].n + ' respuestas')); });
+    });
+    if (kpis.length) caja.appendChild(h('div', { class: 'kpis' }, kpis));
+
+    // Tabla por área
+    if (cols.length) {
+      const orden = ed.ordInd && cols.some(function (c) { return c.k === ed.ordInd.k; }) ? ed.ordInd : { k: cols[0].k, desc: !!cols[0].desc };
+      const valor = function (a) { return orden.k === 'nombre' ? null : a[orden.k]; };
+      const lista = T.areas.slice().sort(function (x, y) {
+        const a = valor(x), b = valor(y);
+        if (a == null || b == null) return a == null && b == null ? x.nombre.localeCompare(y.nombre, 'es') : a == null ? 1 : -1;
+        return orden.desc ? b - a : a - b;
+      });
+      const cont = h('div', { class: 'rq' }, h('h3', {}, 'Por área'),
+        h('div', { class: 'n' }, 'Haz clic en un encabezado para ordenar. ' + (T.minimo > 1 ? 'Solo se muestran resultados con ' + T.minimo + ' respuestas o más.' : '')));
+      if (!lista.length) cont.appendChild(h('p', { class: 'ayuda' }, ed.def.indicadores.modo === 'pregunta' && !ed.def.indicadores.pregunta ? ['Falta elegir la pregunta con el área en ', irAjustes, '.'] : 'Todavía no hay respuestas en las preguntas asignadas.'));
+      else cont.appendChild(h('div', { class: 'tabla-w' }, h('table', { class: 'tabla ind-tabla' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Área'), h('th', { class: 'ind-num' }, 'Respuestas'), cols.map(function (c) {
+          const act = orden.k === c.k;
+          return h('th', { class: 'ind-num', 'aria-sort': act ? (orden.desc ? 'descending' : 'ascending') : null }, h('button', { onclick: function () { ed.ordInd = { k: c.k, desc: act ? !orden.desc : !!c.desc }; caja.replaceWith(tablero(def, filas, otra)); } }, c.n + (act ? (orden.desc ? ' ↓' : ' ↑') : '')));
+        }))),
+        h('tbody', {}, lista.map(function (a) {
+          const nada = cols.every(function (c) { return a[c.k] == null; });
+          return h('tr', {}, h('td', {}, h('b', {}, a.nombre), a.puntoCiego ? h('span', { class: 'chip niv-bad ind-chip', title: 'Se califica más de 1 punto arriba de como la califican' }, 'Punto ciego') : null),
+            h('td', { class: 'ind-num' }, T.cruzado ? a.nA + ' / ' + a.nB : String(a.nA)),
+            nada && a.faltan.length ? h('td', { colspan: cols.length, class: 'ind-oculto' }, 'Menos de ' + T.minimo + ' respuestas: no se muestra.')
+              : cols.map(function (c) { const v = a[c.k];
+                return h('td', { class: 'ind-num' + (c.clave ? ' ind-clave' : '') }, c.barra && v != null ? h('span', { class: 'ind-barra', 'aria-hidden': 'true' }, h('span', { style: { width: Math.max(0, Math.min(100, v)) + '%' } })) : null, c.f(v)); }));
+        })))));
+      if (T.cruzado) cont.appendChild(h('p', { class: 'ayuda', style: { marginTop: '10px' } }, 'Respuestas: «' + nomA + '» / «' + nomB + '».'));
+      const solas = T.cruzado ? T.areas.filter(function (a) { return a.soloEnUna; }) : [];
+      if (solas.length) cont.appendChild(h('div', { class: 'msg-aviso', style: { margin: '12px 0 0' } }, h('b', {}, 'Sin pareja en la otra encuesta: '), solas.map(function (a) { return a.nombre; }).join(', ') + '. Puede ser que aún no tengan respuestas o que el nombre esté escrito distinto.'));
+      caja.appendChild(cont);
+    }
+
+    // Matriz de causa raíz
+    if (T.tipos.sistema && T.tipos.compromiso) {
+      const en = function (k) { return T.areas.filter(function (a) { return a.cuadrante === k; }); };
+      const celda = function (k) {
+        const C = FG.CUADRANTES[k], l = en(k);
+        return h('div', { class: 'mat-c mat-' + C.c }, h('b', {}, C.n), h('small', {}, C.d), l.length ? h('ul', {}, l.map(function (a) { return h('li', {}, a.nombre + ' ', h('small', {}, 'S ' + fInd.dec(a.sistema) + ' · C ' + fInd.dec(a.compromiso))); })) : h('span', { class: 'ayuda' }, 'Ningún área'));
+      };
+      caja.appendChild(h('div', { class: 'rq' }, h('h3', {}, 'Matriz de causa raíz'), h('div', { class: 'n' }, 'Cada área según su promedio de Sistema (S) y Compromiso (C), con corte en ' + fInd.dec(FG.CORTE_MATRIZ) + '.'),
+        h('div', { class: 'mat' }, h('span', {}), h('span', { class: 'mat-et' }, 'Compromiso alto'), h('span', { class: 'mat-et' }, 'Compromiso bajo'),
+          h('span', { class: 'mat-et mat-l' }, 'Sistema alto'), celda('ajuste'), celda('actitud'), h('span', { class: 'mat-et mat-l' }, 'Sistema bajo'), celda('proceso'), celda('doble')),
+        h('p', { class: 'ayuda', style: { margin: '12px 0 0' } }, 'Es un punto de partida, no un diagnóstico: confírmalo con la brecha, los reactivos más bajos y los comentarios. Mide grupos, no personas.')));
+    }
+
+    // Lo más bajo de cada área
+    const conDetalle = T.areas.filter(function (a) { return ['indice', 'sistema'].some(function (t) { return (a.reactivos[t] || []).length > 1; }); });
+    if (conDetalle.length) {
+      const peor = function (a, t) { return (a.reactivos[t] || []).slice(0, 2).map(function (r) { return h('div', { class: 'ind-peor' }, h('b', {}, fInd.dec(r.v)), ' ', r.t); }); };
+      const ts = ['indice', 'sistema'].filter(function (t) { return conDetalle.some(function (a) { return (a.reactivos[t] || []).length; }); });
+      caja.appendChild(h('div', { class: 'rq' }, h('h3', {}, 'Lo más bajo de cada área'), h('div', { class: 'n' }, 'Los dos reactivos con menor promedio, de 1 a 5.'),
+        h('div', { class: 'tabla-w' }, h('table', { class: 'tabla' }, h('thead', {}, h('tr', {}, h('th', {}, 'Área'), ts.map(function (t) { return h('th', {}, t === 'indice' ? 'En el servicio que da' : 'En sus condiciones (sistema)'); }))),
+          h('tbody', {}, conDetalle.map(function (a) { return h('tr', {}, h('td', {}, h('b', {}, a.nombre)), ts.map(function (t) { return h('td', {}, peor(a, t)); })); }))))));
+    }
+    caja.appendChild(h('details', { class: 'rq' }, h('summary', { class: 'lnk' }, 'Cómo se calcula'), h('ul', { class: 'ind-como' },
+      cols.length ? Object.keys(FG.INDICADORES).filter(function (k) { return T.tipos[k]; }).map(function (k) { return h('li', {}, h('b', {}, FG.INDICADORES[k].n + ': '), FG.INDICADORES[k].d); }) : null,
+      h('li', {}, h('b', {}, 'Brecha: '), 'cómo se califica el área menos cómo la califican. Más de 1 punto es un punto ciego.'),
+      h('li', {}, h('b', {}, 'Mínimo de respuestas: '), 'solo oculta áreas en este tablero. El Resumen, la tabla y la hoja de Google siguen mostrando todas las respuestas.'))));
+    return caja;
+  }
+
+  function hojaIndicadores(XLSX, T, otra) {
+    const r2 = function (v) { return v == null ? '' : Math.round(v * 100) / 100; };
+    const cols = columnasIndicadores(T);
+    const unidad = { indicePct: ' (%)', primera: ' (%)', disposicion: ' (%)' };
+    const a = [['Indicadores por área', ''], ['Encuesta', ed.def.titulo], ['Cruzada con', T.cruzado ? otra.titulo : 'Ninguna'], ['Mínimo de respuestas por área', T.minimo], ['Calculado el', new Date().toLocaleString('es-MX')], []];
+    a.push(['Área', 'Respuestas'].concat(T.cruzado ? ['Respuestas (otra encuesta)'] : [], cols.map(function (c) { return c.n.replace(/\u2060/g, '') + (unidad[c.k] || ''); }), ['Punto ciego', 'Matriz de causa raíz', 'Nota']));
+    T.areas.forEach(function (x) {
+      a.push([x.nombre, x.nA].concat(T.cruzado ? [x.nB] : [], cols.map(function (c) { return r2(x[c.k]); }), [x.brecha == null ? '' : x.puntoCiego ? 'Sí' : 'No', x.cuadrante ? FG.CUADRANTES[x.cuadrante].n : '', x.faltan.length ? 'Datos omitidos por tener menos de ' + T.minimo + ' respuestas' : '']));
+    });
+    const hoja = XLSX.utils.aoa_to_sheet(a);
+    hoja['!cols'] = [{ wch: 32 }, { wch: 14 }].concat(cols.map(function () { return { wch: 18 }; }), [{ wch: 14 }, { wch: 14 }, { wch: 22 }, { wch: 40 }]);
+    return hoja;
   }
 
   function promedio(lista) {
@@ -1825,6 +2091,7 @@
       XLSX.utils.book_append_sheet(libro, hoja, 'Respuestas');
       XLSX.utils.book_append_sheet(libro, hojaDic, 'Diccionario');
       if (pt) XLSX.utils.book_append_sheet(libro, hojaPuntuacion(XLSX, filas, pt), 'Puntuación');
+      if (FG.tieneIndicadores(ed.def)) { const otra = await cargarOtraEncuesta(); XLSX.utils.book_append_sheet(libro, hojaIndicadores(XLSX, tableroDe(def, filas, otra), otra), 'Indicadores'); }
       const nombre = (def.titulo || 'Respuestas').replace(/[\\/:*?"<>|]/g, '').slice(0, 60) + ' ' + new Date().toISOString().slice(0, 10) + '.xlsx';
       XLSX.writeFile(libro, nombre);
     } catch (e) { aviso(e.message, true); }
