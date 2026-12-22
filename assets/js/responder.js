@@ -9,6 +9,26 @@
   const id = params.get('id') || '';
   const incrustado = params.get('embed') === '1';
 
+  /* En algunos celulares el navegador dibuja la página más ancha que la pantalla (zoom de página menor a 100 %
+   * o «Sitio para computadora») y todo se ve diminuto. Si pasa, se agranda el formulario en la misma proporción. */
+  let anchoVisto = 0;
+  function ajustarAPantalla() {
+    const ancho = document.documentElement.clientWidth;
+    if (!ancho || ancho === anchoVisto) return;
+    anchoVisto = ancho;
+    let z = 1;
+    if (window.matchMedia && matchMedia('(pointer: coarse)').matches && window.screen && screen.width) {
+      // iOS siempre informa el ancho en vertical, por eso se elige el lado según la orientación.
+      const tipo = (screen.orientation && screen.orientation.type) || (window.innerWidth > window.innerHeight ? 'landscape' : 'portrait');
+      const lado = tipo.indexOf('landscape') === 0 ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+      z = ancho / lado;
+    }
+    z = z > 1.25 ? Math.min(z, 3) : 1;
+    app.style.zoom = z === 1 ? '' : z.toFixed(3);
+    app.style.minHeight = incrustado ? '0' : z === 1 ? '' : 'calc(100vh / ' + z.toFixed(3) + ')';
+  }
+  ajustarAPantalla();
+  window.addEventListener('resize', ajustarAPantalla);
   if (FG.DEMO) {
     document.getElementById('aviso-demo').appendChild(FG.h('div', { class: 'fg-demo' },
       'Modo demostración: este formulario existe solo en este navegador y las respuestas no se envían a ningún servidor.'));

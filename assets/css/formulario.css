@@ -189,6 +189,7 @@
 @media (max-width: 560px) { .fg { padding: 12px 8px 24px; } }
 @container fg (max-width: 560px) {
   .fg-card { padding: 18px 16px; }
+  .fg-card.fg-sec { padding: 0; }
   .fg-q:focus-within { padding-left: 13px; }
   .fg-titulo { font-size: 1.5em; }
   .fg-sec-cuerpo { padding: 16px; }
