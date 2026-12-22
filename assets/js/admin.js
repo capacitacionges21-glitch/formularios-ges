@@ -610,12 +610,15 @@
     if (actual !== items[0]) el.scrollTop = Math.max(0, actual.offsetTop - el.clientHeight / 2 + actual.offsetHeight / 2);
   }
 
-  function destinosSeccion(si, incluirVacio) {
+  function destinosSeccion(si, incluirVacio, actual) {
     const ops = [];
     if (incluirVacio) ops.push(h('option', { value: '' }, 'Según la sección'));
     ops.push(h('option', { value: 'siguiente' }, 'Continuar a la siguiente sección'));
     ed.def.secciones.forEach(function (s, j) { if (j > si + 1) ops.push(h('option', { value: s.id }, 'Ir a la sección ' + (j + 1) + (s.titulo ? ' (' + s.titulo + ')' : ''))); });
     ops.push(h('option', { value: 'enviar' }, 'Enviar formulario'));
+    // Al mover secciones, un salto puede quedar junto o detrás: se muestra tal cual en lugar de dejar el campo en blanco.
+    const j = ed.def.secciones.findIndex(function (s) { return s.id === actual; });
+    if (j >= 0 && j <= si + 1) ops.push(h('option', { value: actual }, j === si + 1 ? 'Ir a la sección ' + (j + 1) : '⚠ Sección ' + (j + 1) + ': ya no está adelante, se ignora'));
     return ops;
   }
 
@@ -638,7 +641,7 @@
       L.appendChild(barraAgregar(s, si));
       if (varias) {
         L.appendChild(h('div', { class: 'tras' }, 'Después de la sección ' + (si + 1) + ':',
-          h('select', { class: 'inp', value: s.siguiente || 'siguiente', onchange: function (e) { s.siguiente = e.target.value; cambio(); } }, destinosSeccion(si, false))));
+          h('select', { class: 'inp', value: s.siguiente || 'siguiente', onchange: function (e) { s.siguiente = e.target.value; cambio(); } }, destinosSeccion(si, false, s.siguiente))));
       }
     });
     return L;
@@ -646,14 +649,17 @@
 
   function tarjetaSeccion(s, si) {
     const d = ed.def;
-    return h('div', { class: 'ec ec-sec' }, h('div', { class: 'ec-sec-et' }, 'Sección ' + (si + 1) + ' de ' + d.secciones.length),
+    const mov = movimientosInicio(si);
+    return h('div', { class: 'ec ec-sec', id: 'sec-' + s.id }, h('div', { class: 'ec-sec-et' }, 'Sección ' + (si + 1) + ' de ' + d.secciones.length),
       h('div', { class: 'ec-c' },
         h('input', { class: 'inp-linea titulo', value: s.titulo, placeholder: 'Título de la sección', 'aria-label': 'Título de la sección ' + (si + 1), maxlength: 200, oninput: function (e) { s.titulo = e.target.value; cambio(); } }),
         h('textarea', { class: 'inp-linea', 'data-auto': '', rows: 1, value: s.descripcion, placeholder: 'Descripción (opcional)', 'aria-label': 'Descripción de la sección', oninput: function (e) { s.descripcion = e.target.value; autoAlto(e.target); cambio(); } }),
         h('div', { style: { marginTop: '12px' } }, selectorImagen(s.imagen, function (v) { s.imagen = v; }, { max: 1400, texto: 'Imagen de la sección', nota: 'Se muestra arriba de la sección. Ideal 1400 × 400 px.' })),
         h('div', { class: 'ec-pie' },
-          ico('arriba', 'Subir sección', function () { mover(d.secciones, si, -1); cambio(); pintarCuerpo(); }, { disabled: si === 0 }),
-          ico('abajo', 'Bajar sección', function () { mover(d.secciones, si, 1); cambio(); pintarCuerpo(); }, { disabled: si === d.secciones.length - 1 }),
+          h('button', { type: 'button', class: 'btn btn-sec btn-chico', onclick: function () { modalMoverSeccion(si); } }, 'Mover…'),
+          ico('arriba', si === 0 ? 'La primera sección siempre empieza al inicio' : 'Subir el inicio de la sección una pregunta', function () { pasoInicio(si, -1); }, { disabled: !mov.sube, 'data-mov': 'sube' }),
+          ico('abajo', si === 0 ? 'La primera sección siempre empieza al inicio' : 'Bajar el inicio de la sección una pregunta', function () { pasoInicio(si, 1); }, { disabled: !mov.baja, 'data-mov': 'baja' }),
+          ico('copiar', 'Copiar sección con sus preguntas', function () { copiarSeccion(si); }),
           h('span', { class: 'sep' }),
           ico('borrar', 'Eliminar sección', async function () {
             const n = s.preguntas.length;
@@ -666,6 +672,163 @@
             d.secciones.splice(si, 1);
             cambio(); pintarCuerpo();
           }))));
+  }
+
+  /* ---------- Copiar y mover secciones ----------
+   * El formulario se ve como una lista: inicio de sección, sus preguntas, inicio de la siguiente…
+   * Mover el inicio cambia dónde empieza la sección; las preguntas conservan su orden y su código. */
+  function aplanarSecciones() {
+    const seq = [];
+    ed.def.secciones.forEach(function (s) { seq.push({ s: s }); s.preguntas.forEach(function (q) { seq.push({ q: q }); }); });
+    return seq;
+  }
+  /** [{ s, preguntas }] a partir de la lista, o null si alguna pregunta quedaría antes de la primera sección. */
+  function agruparSecciones(seq) {
+    if (!seq.length || !seq[0].s) return null;
+    const out = [];
+    seq.forEach(function (x) { if (x.s) out.push({ s: x.s, preguntas: [] }); else out[out.length - 1].preguntas.push(x.q); });
+    return out;
+  }
+  function movimientosInicio(si) {
+    const seq = aplanarSecciones();
+    const pos = seq.findIndex(function (x) { return x.s === ed.def.secciones[si]; });
+    return { pos: pos, sube: pos > 0, baja: pos < seq.length - 1 && !(pos === 0 && seq[1].q) };
+  }
+  function saltosHaciaAtras() {
+    const rotos = [];
+    ed.def.secciones.forEach(function (s, i) {
+      const atras = function (destino) { const j = ed.def.secciones.findIndex(function (x) { return x.id === destino; }); return j >= 0 && j <= i; };
+      if (atras(s.siguiente)) rotos.push({ de: s, texto: '«Después de la sección ' + (i + 1) + '»' });
+      s.preguntas.forEach(function (q) { if (q.config && q.config.saltos && q.opciones.some(function (o) { return atras(o.irA); })) rotos.push({ de: q, texto: 'la pregunta ' + q.codigo }); });
+    });
+    return rotos;
+  }
+  /** Secciones a las que no llega ningún camino (por ejemplo, detrás de una que termina en «Enviar formulario»). */
+  function seccionesSinPaso() {
+    const secs = ed.def.secciones, vistas = {}, cola = [0];
+    while (cola.length) {
+      const i = cola.pop();
+      if (i >= secs.length || vistas[i]) continue;
+      vistas[i] = true;
+      const ir = function (destino) {
+        if (destino === 'enviar') return;
+        const j = secs.findIndex(function (x) { return x.id === destino; });
+        cola.push(j > i ? j : i + 1);
+      };
+      ir(secs[i].siguiente || 'siguiente');
+      secs[i].preguntas.forEach(function (q) { if (q.config && q.config.saltos) q.opciones.forEach(function (o) { if (o.irA) ir(o.irA); }); });
+    }
+    return secs.filter(function (s, i) { return !vistas[i]; });
+  }
+  function avisarSinPaso(antes) {
+    const nuevas = seccionesSinPaso().filter(function (s) { return antes.indexOf(s) < 0; });
+    if (!nuevas.length) return;
+    aviso('Nadie verá ' + nuevas.map(function (s) { return 'la sección ' + (ed.def.secciones.indexOf(s) + 1) + (s.titulo ? ' («' + s.titulo + '»)' : ''); }).join(', ') + ': la sección anterior envía el formulario o salta a otra. Cámbialo en «Después de la sección…».', true);
+  }
+  function aplicarGrupos(grupos) {
+    const antes = saltosHaciaAtras(), sinPaso = seccionesSinPaso();
+    grupos.forEach(function (g) { g.s.preguntas = g.preguntas; });
+    ed.def.secciones = grupos.map(function (g) { return g.s; });
+    cambio(); pintarCuerpo();
+    const rotos = saltosHaciaAtras().filter(function (r) { return !antes.some(function (a) { return a.de === r.de; }); });
+    if (rotos.length) aviso('Hay saltos que apuntan a una sección que ya no está adelante y se ignorarán: ' + rotos.map(function (r) { return r.texto; }).join(', ') + '. Elige otro destino.', true);
+    avisarSinPaso(sinPaso);
+  }
+  function pasoInicio(si, delta) {
+    const m = movimientosInicio(si);
+    if (delta < 0 ? !m.sube : !m.baja) return;
+    const s = ed.def.secciones[si];
+    const sel = '#sec-' + s.id;
+    const y = document.querySelector(sel).getBoundingClientRect().top;
+    const seq = aplanarSecciones();
+    mover(seq, m.pos, delta);
+    aplicarGrupos(agruparSecciones(seq));
+    // La tarjeta se queda bajo el cursor para poder pulsar varias veces seguidas.
+    const el = document.querySelector(sel);
+    window.scrollBy(0, el.getBoundingClientRect().top - y);
+    const b = el.querySelector('[data-mov=' + (delta < 0 ? 'sube' : 'baja') + ']');
+    if (b && !b.disabled) b.focus({ preventScroll: true });
+  }
+  function irASeccion(s) { const el = document.getElementById('sec-' + s.id); if (el) el.scrollIntoView({ block: 'start' }); }
+
+  function copiarSeccion(si) {
+    const d = ed.def;
+    if (d.secciones.length >= 100) { aviso('El máximo es de 100 secciones por formulario.', true); return; }
+    const s = d.secciones[si], sinPasoAntes = seccionesSinPaso();
+    const n = clonar(s);
+    const preguntas = n.preguntas;
+    n.id = FG.uid('s');
+    if (n.titulo) n.titulo = (n.titulo.slice(0, 192) + ' (copia)');
+    n.preguntas = [];
+    d.secciones.splice(si + 1, 0, n);
+    // Cada pregunta copiada lleva id y columna propios: sus respuestas no se mezclan con las originales.
+    preguntas.forEach(function (q) { q.id = FG.uid('q'); q.codigo = siguienteCodigo(); n.preguntas.push(q); });
+    ed.sel = null;
+    cambio(); pintarCuerpo(); irASeccion(n);
+    aviso('Sección copiada con ' + preguntas.length + (preguntas.length === 1 ? ' pregunta.' : ' preguntas.'));
+    avisarSinPaso(sinPasoAntes);
+  }
+
+  function modalMoverSeccion(si) {
+    const d = ed.def, s = d.secciones[si];
+    const nombre = function (x, i) { return 'Sección ' + (i + 1) + (x.titulo ? ' · ' + x.titulo : ''); };
+    const corto = function (t) { t = String(t || '').trim() || 'Sin título'; return t.length > 70 ? t.slice(0, 69) + '…' : t; };
+    const hayPreguntas = d.secciones.some(function (x) { return x.preguntas.length; });
+    let modo = si > 0 && hayPreguntas ? 'inicio' : 'completa';
+    const lado = h('select', { class: 'inp', 'aria-label': 'Posición' }, h('option', { value: 'antes' }, 'Antes de'), h('option', { value: 'despues' }, 'Después de'));
+    const selPregunta = h('select', { class: 'inp', 'aria-label': 'Pregunta' }, d.secciones.map(function (x, i) {
+      return x.preguntas.length ? h('optgroup', { label: nombre(x, i) }, x.preguntas.map(function (q) {
+        return h('option', { value: q.id }, (q.tipo === 'texto_info' ? '' : q.codigo + ' · ') + corto(q.titulo || (q.tipo === 'texto_info' ? 'Bloque de texto' : '')));
+      })) : null;
+    }));
+    const selSeccion = h('select', { class: 'inp', 'aria-label': 'Sección' }, d.secciones.map(function (x, i) { return x === s ? null : h('option', { value: x.id }, nombre(x, i)); }));
+    const actual = s.preguntas[0] || (si > 0 ? d.secciones[si - 1].preguntas.slice(-1)[0] : null);
+    if (actual) selPregunta.value = actual.id;
+    if (actual && !s.preguntas.length) lado.value = 'despues';
+
+    const calcular = function () {
+      const masUno = lado.value === 'despues' ? 1 : 0;
+      if (modo === 'inicio') {
+        const seq = aplanarSecciones().filter(function (x) { return x.s !== s; });
+        const i = seq.findIndex(function (x) { return x.q && x.q.id === selPregunta.value; });
+        if (i < 0) return null;
+        seq.splice(i + masUno, 0, { s: s });
+        return agruparSecciones(seq);
+      }
+      const orden = d.secciones.filter(function (x) { return x !== s; });
+      const i = orden.findIndex(function (x) { return x.id === selSeccion.value; });
+      if (i < 0) return null;
+      orden.splice(i + masUno, 0, s);
+      return orden.map(function (x) { return { s: x, preguntas: x.preguntas }; });
+    };
+    const resultado = h('div', { class: 'mov-res', 'aria-live': 'polite' });
+    const destino = h('div', { class: 'mov-dest' });
+    const boton = h('button', { class: 'btn', onclick: function () {
+      const g = calcular(); if (!g) return;
+      cerrar(); aplicarGrupos(g); irASeccion(s);
+    } }, 'Mover');
+    const pintar = function () {
+      destino.replaceChildren(lado, modo === 'inicio' ? selPregunta : selSeccion);
+      const g = calcular();
+      const igual = !g || g.every(function (x, i) { return d.secciones[i] === x.s && x.preguntas.length === x.s.preguntas.length; });
+      boton.disabled = igual;
+      resultado.replaceChildren(h('span', { class: 'etq' }, igual ? 'Así está ahora' : 'Quedará así'),
+        h('ol', {}, (g || []).map(function (x) {
+          return h('li', { class: x.s === s ? 'mov-esta' : '' }, (x.s.titulo || 'Sección sin título') + ' ', h('small', { class: x.preguntas.length ? '' : 'mov-vacia' }, x.preguntas.length ? x.preguntas.length + (x.preguntas.length === 1 ? ' pregunta' : ' preguntas') : 'sin preguntas'));
+        })));
+    };
+    const opcion = function (valor, titulo, texto, inactiva) {
+      return h('label', { class: 'mov-op' + (inactiva ? ' mov-no' : '') },
+        h('input', { type: 'radio', name: 'mov-modo', checked: modo === valor, disabled: inactiva, onchange: function () { modo = valor; pintar(); } }),
+        h('span', {}, h('b', {}, titulo), h('small', {}, texto)));
+    };
+    [lado, selPregunta, selSeccion].forEach(function (x) { x.addEventListener('change', pintar); });
+    const cerrar = abrirModal([h('h2', {}, 'Mover la sección ' + (si + 1)), s.titulo ? h('p', { class: 'ayuda' }, s.titulo) : null,
+      opcion('inicio', 'Cambiar dónde empieza', si === 0 ? 'No disponible: la primera sección siempre empieza al inicio.' : 'Va antes o después de una pregunta. Las preguntas no cambian de orden; las que queden debajo pasan a esta sección.', !(si > 0 && hayPreguntas)),
+      opcion('completa', 'Mover la sección completa', 'Se mueve con todas sus preguntas, antes o después de otra sección.', false),
+      destino, resultado],
+    [h('button', { class: 'btn btn-sec', onclick: function () { cerrar(); } }, 'Cancelar'), boton]);
+    pintar();
   }
 
   function mover(lista, i, delta) {
@@ -692,7 +855,8 @@
         const nueva = { id: FG.uid('s'), titulo: '', descripcion: '', imagen: '', siguiente: 'siguiente', preguntas: [] };
         d.secciones.splice(si + 1, 0, nueva); cambio(); pintarCuerpo();
         aviso('Sección ' + (si + 2) + ' agregada.');
-      } }, '+ Sección'));
+      } }, '+ Sección'),
+      d.secciones.length === 1 && s.preguntas.length ? h('button', { class: 'btn btn-sec btn-chico', title: 'Duplica todas las preguntas en una sección nueva', onclick: function () { copiarSeccion(si); } }, 'Copiar sección') : null);
   }
 
   function resumenPregunta(q) {
@@ -1025,7 +1189,7 @@
           onkeydown: function (e) {
             if (e.key === 'Enter') { e.preventDefault(); lista.splice(i + 1, 0, { id: nuevoId(), texto: '' }); cambio(); pintarCuerpo('#op-' + q.id + '-' + clave + '-' + (i + 1)); }
           } }),
-        clave === 'opciones' && q.config.saltos ? h('select', { class: 'inp', value: o.irA || '', 'aria-label': 'Destino de ' + o.texto, onchange: function (e) { o.irA = e.target.value; cambio(); } }, destinosSeccion(si, true)) : null,
+        clave === 'opciones' && q.config.saltos ? h('select', { class: 'inp', value: o.irA || '', 'aria-label': 'Destino de ' + o.texto, onchange: function (e) { o.irA = e.target.value; cambio(); } }, destinosSeccion(si, true, o.irA)) : null,
         clave === 'opciones' ? botonCorrecta(q, o.id, o.texto) : null,
         ico('arriba', 'Subir', function () { mover(lista, i, -1); cambio(); pintarCuerpo(); }, { disabled: i === 0 }),
         ico('cerrar', 'Quitar', function () { lista.splice(i, 1); if (q.puntaje && q.puntaje.valores) delete q.puntaje.valores[o.id]; cambio(); pintarCuerpo(); }, { disabled: lista.length <= 1 })));
