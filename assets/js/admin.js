@@ -1084,7 +1084,7 @@
     return I;
   }
   /** Tipos de indicador que admite una pregunta. */
-  function indicadoresPara(q) { return Object.keys(FG.INDICADORES).filter(function (k) { return FG.INDICADORES[k].tipos.indexOf(q.tipo) >= 0; }); }
+  function indicadoresPara(q) { return Object.keys(FG.INDICADORES).filter(function (k) { return FG.INDICADORES[k].tipos.indexOf(q.tipo) >= 0 && !(k === 'confianza' && ['escala_lineal', 'calificacion'].indexOf(q.tipo) >= 0 && Number(q.config && q.config.max) !== 10); }); }
 
   function cajaIndicadores() {
     const d = ed.def, I = indicadoresDe(d);

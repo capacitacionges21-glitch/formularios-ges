@@ -11,7 +11,7 @@
   const OPCION = ['opcion_unica', 'lista', 'casillas', 'si_no'];
   FG.INDICADORES = {
     indice: { n: 'Índice de servicio', g: 'De quien evalúa a las áreas', forma: 'escala', tipos: ESCALA, d: 'Promedio de los reactivos convertido a %: la mejor respuesta es 100 %.' },
-    confianza: { n: 'Confianza (0 a 10)', g: 'De quien evalúa a las áreas', forma: 'nps', tipos: ['escala_lineal', 'numero', 'opcion_unica', 'lista'], d: '% de 9 y 10 menos % de 0 a 6. Va de −100 a 100.' },
+    confianza: { n: 'Confianza (0 a 10)', g: 'De quien evalúa a las áreas', forma: 'nps', tipos: ['escala_lineal', 'calificacion', 'numero', 'opcion_unica', 'lista'], d: '% de 9 y 10 menos % de 0 a 6. Va de −100 a 100.' },
     primera: { n: 'Resolución a la primera', g: 'De quien evalúa a las áreas', forma: 'opcion', tipos: OPCION, d: '% de personas que eligió la opción indicada.' },
     horas: { n: 'Horas de venta en riesgo', g: 'De quien evalúa a las áreas', forma: 'suma', tipos: ['numero', 'texto_corto', 'opcion_unica', 'lista'], d: 'Suma de lo reportado.' },
     percepcion: { n: 'Percepción propia del servicio', g: 'De quien trabaja en las áreas', forma: 'escala', tipos: ESCALA, d: 'Cómo se califica el área. Se resta el índice que le dan para obtener la brecha.' },
@@ -195,7 +195,7 @@
   /** Propone el indicador de cada pregunta por su tipo, su texto y su código. Siempre se puede corregir a mano. */
   FG.sugerirIndicadores = function (def) {
     const todas = []; def.secciones.forEach(function (s, si) { s.preguntas.forEach(function (q) { todas.push({ q: q, s: s, si: si }); }); });
-    const es010 = function (q) { return q.tipo === 'escala_lineal' && Number(q.config && q.config.max) === 10; };
+    const es010 = function (q) { return ['escala_lineal', 'calificacion'].indexOf(q.tipo) >= 0 && Number(q.config && q.config.max) === 10; };
     const evaluan = def.secciones.filter(function (s) { return s.preguntas.some(es010); });
     const deArea = todas.filter(function (x) {
       return ['opcion_unica', 'lista'].indexOf(x.q.tipo) >= 0 && /\barea\b/.test(plano(x.q.titulo) + ' ' + plano(x.q.codigo)) && !(x.q.opciones || []).some(function (o) { return /^(atencion|apoyo)\b/.test(plano(o.texto)); });
@@ -224,14 +224,16 @@
         || (['opcion_unica', 'lista'].indexOf(q.tipo) >= 0 && textos.length >= 4 && textos.some(function (o) { return MEJOR.test(o); }) && textos.some(function (o) { return PEOR.test(o); }));
       if (!escala) return;
       const extra = ['cuadricula_unica', 'opcion_unica', 'lista'].indexOf(q.tipo) >= 0 && vaAlReves(q) ? { inv: true } : {};
+      const negativas = q.tipo === 'cuadricula_unica' ? q.filas.filter(function (f) { return /\((reactivo )?invertid[ao]\)/.test(plano(f.texto)); }).map(function (f) { return f.id; }) : [];
+      if (negativas.length) extra.filasInv = negativas;
       if (evaluan.length) { if (evaluan.indexOf(x.s) >= 0 || modo === 'pregunta') pon('indice', extra); return; }
       const letra = /^([B-F])[\d._-]*$/.exec(cod);
       const donde = sec + ' ' + t;
       if (letra) pon({ B: 'percepcion', C: 'sistema', D: 'compromiso', E: 'compromiso', F: 'disposicion' }[letra[1]], extra);
       else if (/conocer (la |a la )?operacion|visitar|disposicion|voluntari/.test(donde)) pon('disposicion', extra);
-      else if (/compromiso|actitud|orgullo|pertenencia/.test(donde)) pon('compromiso', extra);
-      else if (/sistema|proceso|condicion|recursos|herramientas|coordinacion/.test(donde)) pon('sistema', extra);
-      else if (/percep|servicio|como atend/.test(donde)) pon('percepcion', extra);
+      else if (/compromiso|actitud|orgullo|pertenencia|como veo a la operacion/.test(donde)) pon('compromiso', extra);
+      else if (/sistema|proceso|condicion|recursos|herramientas|coordinacion|me limita|causas? raiz/.test(donde)) pon('sistema', extra);
+      else if (/percep|servicio|como atend|asi atiendo/.test(donde)) pon('percepcion', extra);
     });
     return { modo: modo, pregunta: preguntaArea ? preguntaArea.q.id : '', preguntas: out };
   };
