@@ -428,3 +428,13 @@ input[type=range] { width: 100%; accent-color: var(--azul); }
 .mov-esta { font-weight: 700; color: var(--azul); }
 .mov-res small.mov-vacia { color: var(--warn-t); font-weight: 600; }
 @media (max-width: 480px) { .mov-dest { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Agregar entre preguntas ---------- */
+.insertar { display: flex; align-items: center; gap: 10px; margin: -11px 0; min-height: 28px; }
+.insertar::before, .insertar::after { content: ''; flex: 1; height: 1px; background: var(--linea-suave); transition: background .15s; }
+.insertar-btn { border: 1px solid transparent; background: none; color: var(--pizarra); font: inherit; font-size: 12px; font-weight: 600; min-height: 28px; padding: 3px 12px; border-radius: 999px; cursor: pointer; transition: color .15s, background .15s, border-color .15s; }
+.insertar:hover::before, .insertar:hover::after { background: var(--azul); }
+.insertar:hover .insertar-btn, .insertar-btn:focus-visible { color: var(--azul); background: #FFF; border-color: var(--azul); }
+.agregar-aqui { padding: 0; }
+.insertar-x { font-size: 13px; }
+@media (pointer: coarse) { .insertar { margin: -6px 0; } .insertar-btn { min-height: 36px; } }

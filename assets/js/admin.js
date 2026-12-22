@@ -637,7 +637,11 @@
     const varias = d.secciones.length > 1;
     d.secciones.forEach(function (s, si) {
       if (varias) L.appendChild(tarjetaSeccion(s, si));
-      s.preguntas.forEach(function (q, qi) { L.appendChild(q.id === ed.sel ? editorPregunta(s, si, q, qi) : resumenPregunta(q)); });
+      s.preguntas.forEach(function (q, qi) {
+        L.appendChild(q.id === ed.sel ? editorPregunta(s, si, q, qi) : resumenPregunta(q));
+        // Tras la última pregunta ya está la barra del final de la sección.
+        if (qi < s.preguntas.length - 1) L.appendChild(insertarTras(s, si, q, qi));
+      });
       L.appendChild(barraAgregar(s, si));
       if (varias) {
         L.appendChild(h('div', { class: 'tras' }, 'Después de la sección ' + (si + 1) + ':',
@@ -837,25 +841,64 @@
     const t = lista[i]; lista[i] = lista[j]; lista[j] = t;
   }
 
-  function barraAgregar(s, si) {
-    const d = ed.def;
+  /** Botones «pregunta / contenido / sección» que insertan en la posición idx de la sección. */
+  function botonesAgregar(s, si, idx, donde) {
     const agregar = function (tipo) {
       if (!tipo) return;
       const q = FG.nuevaPregunta(tipo, siguienteCodigo());
-      const pos = ubicar(ed.sel);
-      const idx = pos && pos.si === si ? pos.qi + 1 : s.preguntas.length;
       s.preguntas.splice(idx, 0, q);
       ed.sel = q.id;
       cambio(); pintarCuerpo('#t-' + q.id);
     };
-    return h('div', { class: 'agregar' },
-      selectTipo('', agregar, { placeholder: '+ Agregar pregunta…', 'aria-label': 'Agregar pregunta a la sección ' + (si + 1) }),
+    const alFinal = idx >= s.preguntas.length;
+    return [
+      selectTipo('', agregar, { placeholder: '+ Agregar pregunta…', 'aria-label': 'Agregar pregunta ' + donde }),
       h('button', { class: 'btn btn-sec btn-chico', onclick: function () { agregar('texto_info'); } }, '+ Texto, imagen o video'),
-      h('button', { class: 'btn btn-sec btn-chico', onclick: function () {
-        const nueva = { id: FG.uid('s'), titulo: '', descripcion: '', imagen: '', siguiente: 'siguiente', preguntas: [] };
-        d.secciones.splice(si + 1, 0, nueva); cambio(); pintarCuerpo();
-        aviso('Sección ' + (si + 2) + ' agregada.');
-      } }, '+ Sección'),
+      h('button', { class: 'btn btn-sec btn-chico', title: alFinal ? 'Agrega una sección vacía' : 'Empieza una sección nueva aquí: las preguntas de abajo pasan a ella', onclick: function () { agregarSeccion(s, si, idx); } }, '+ Sección')];
+  }
+
+  function agregarSeccion(s, si, idx) {
+    const d = ed.def;
+    if (d.secciones.length >= 100) { aviso('El máximo es de 100 secciones por formulario.', true); return; }
+    const sinPaso = seccionesSinPaso();
+    const nueva = { id: FG.uid('s'), titulo: '', descripcion: '', imagen: '', siguiente: 'siguiente', preguntas: s.preguntas.splice(idx) };
+    const n = nueva.preguntas.length;
+    // Al dividir, la parte de abajo conserva el destino que tenía la sección completa.
+    if (n) { nueva.siguiente = s.siguiente || 'siguiente'; s.siguiente = 'siguiente'; }
+    d.secciones.splice(si + 1, 0, nueva);
+    ed.sel = null;
+    cambio(); pintarCuerpo(); irASeccion(nueva);
+    const campo = document.querySelector('#sec-' + nueva.id + ' .titulo');
+    if (campo) campo.focus({ preventScroll: true });
+    aviso('Sección ' + (si + 2) + ' agregada' + (n ? ' con ' + (n === 1 ? 'la pregunta' : 'las ' + n + ' preguntas') + ' que ' + (n === 1 ? 'estaba' : 'estaban') + ' debajo.' : '.'));
+    avisarSinPaso(sinPaso);
+  }
+
+  /** Entre dos preguntas: abierta bajo la pregunta que se edita; en las demás, una línea que se despliega. */
+  function insertarTras(s, si, q, qi) {
+    const donde = 'después de ' + (q.tipo === 'texto_info' ? 'este bloque' : 'la pregunta ' + q.codigo);
+    if (q.id === ed.sel) return h('div', { class: 'agregar agregar-aqui' }, botonesAgregar(s, si, qi + 1, donde));
+    const fila = h('div', { class: 'insertar' });
+    const cerrada = function () {
+      const b = h('button', { type: 'button', class: 'insertar-btn', 'aria-label': 'Agregar ' + donde, onclick: abierta }, '+ Agregar aquí');
+      fila.className = 'insertar'; fila.replaceChildren(b);
+      return b;
+    };
+    const abierta = function () {
+      document.querySelectorAll('.insertar-x').forEach(function (x) { x.click(); });
+      fila.className = 'agregar agregar-aqui';
+      fila.replaceChildren.apply(fila, botonesAgregar(s, si, qi + 1, donde).concat(
+        h('button', { type: 'button', class: 'ico insertar-x', title: 'Cerrar', 'aria-label': 'Cerrar', onclick: function () { cerrada().focus(); } }, '✕')));
+      fila.querySelector('button').focus();
+    };
+    cerrada();
+    return fila;
+  }
+
+  function barraAgregar(s, si) {
+    const d = ed.def;
+    return h('div', { class: 'agregar' },
+      botonesAgregar(s, si, s.preguntas.length, 'al final de la sección ' + (si + 1)),
       d.secciones.length === 1 && s.preguntas.length ? h('button', { class: 'btn btn-sec btn-chico', title: 'Duplica todas las preguntas en una sección nueva', onclick: function () { copiarSeccion(si); } }, 'Copiar sección') : null);
   }
 
